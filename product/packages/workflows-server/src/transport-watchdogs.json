@@ -1,0 +1,37 @@
+{
+  "sketch": {
+    "sourceSha256": "3a3edb2820b1447d98ebf2b83faf4368c120d81c598f60e1f2fb0420946fb983",
+    "originalMs": 180000,
+    "callbackSha256": "755dfdbb5ee28197c0f33afdffa34560dc148758092d9b5402d3b05c7f0ceb08"
+  },
+  "tryon": {
+    "sourceSha256": "76eb3deb1e0ac598c29107b55047c97219219084ffa489d2be98fba36cb5f22b",
+    "originalMs": 180000,
+    "callbackSha256": "755dfdbb5ee28197c0f33afdffa34560dc148758092d9b5402d3b05c7f0ceb08"
+  },
+  "region": {
+    "sourceSha256": "1a1551030d1b0125f43341de53d7d7a661c0700393f6d3101c6647b21dff9e02",
+    "originalMs": 180000,
+    "callbackSha256": "755dfdbb5ee28197c0f33afdffa34560dc148758092d9b5402d3b05c7f0ceb08"
+  },
+  "outfit": {
+    "sourceSha256": "8a11ffdd446bb9266dfc92aae468e65f9a455e3a4d379dee9da959a7602c78db",
+    "originalMs": 180000,
+    "callbackSha256": "26499c7bde1c41cbbf9130f9e28bf03f53d0203eb336208d5da54a225c068742"
+  },
+  "photo": {
+    "sourceSha256": "fd6e12318f852a86ab175339cc7cdeecc75577875fbdb22145ed112b87296c31",
+    "originalMs": 180000,
+    "callbackSha256": "b369338a2883ebb1f6c002723d576051de950402914ee1f35a23ac13483c77f0"
+  },
+  "swatch": {
+    "sourceSha256": "fe5bb787bd596431885167ef387ee4badf09d36e9ab53d257706d0efa0e0d2d5",
+    "originalMs": 180000,
+    "callbackSha256": "eee3d746c23004d289d737106ba3accde133a28cf7af65de5bf9287e0dec73e0"
+  },
+  "production": {
+    "sourceSha256": "6532cd0cdaf2113b69ede09336bdf180b75681229dfdf28295a2cfd96d6024bb",
+    "originalMs": 90000,
+    "callbackSha256": "eee3d746c23004d289d737106ba3accde133a28cf7af65de5bf9287e0dec73e0"
+  }
+}

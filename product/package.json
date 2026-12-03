@@ -1,0 +1,26 @@
+{
+  "name": "zhixu-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "workspaces": [
+    "apps/api",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @zhixu/api && npm run build:flutter",
+    "typecheck": "npm run typecheck --workspaces --if-present && npm run analyze:flutter",
+    "dev:api": "npm run dev -w @zhixu/api",
+    "dev:client": "node scripts/flutter.mjs dev client",
+    "dev:admin": "node scripts/flutter.mjs dev admin",
+    "build:flutter": "node scripts/flutter.mjs build both",
+    "analyze:flutter": "node scripts/flutter.mjs analyze"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "@types/node": "^22.19.0"
+  }
+}

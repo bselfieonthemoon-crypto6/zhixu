@@ -1,0 +1,1006 @@
+/**
+ * VogueGen AI - 专业时尚虚拟摄影工作流
+ * 当前版本: V29.2.0 (Lookbook 批量组图引擎与多画幅自适应完整修复版)
+ * 1. 批量 Lookbook 引擎：支持选择商业/秀场/大片组图预设，一键并发排队渲染全套图册。
+ * 2. 画幅比例控制：支持 3:4、1:1、9:16、16:9 实时构图生成。
+ * 3. 独立资产重绘 & 姿态延伸：重绘与变体生成独立缩略图，避免历史资产覆盖。
+ * 4. 全套下载与全屏预览：支持画廊打包导出与高精度原图对比预览。
+ */
+const apiKey = "";
+const MODEL_NAME = "gemini-3.1-flash-image-preview";
+const PRESETS = {
+    MODELS: [
+        { id: 'high_fashion', label: '超模脸', desc: 'Professional runway model features.' },
+        { id: 'fit', label: '标准身材', desc: 'Balanced commercial model proportions.' },
+        { id: 'plus_1xl', label: '大码1XL', desc: 'Curvy model, size 1XL.' },
+        { id: 'plus_2xl', label: '大码2XL', desc: 'Curvy model, size 2XL.' },
+        { id: 'petite', label: '娇小身材', desc: 'Petite delicate frame.' },
+    ],
+    SCENES: [
+        { id: 'white_studio', label: '纯白摄影棚', prompt: 'Inside a professional white infinity studio, 8k photographic lighting' },
+        { id: 'gray_studio', label: '极简灰棚', prompt: 'Neutral solid gray studio background, professional rim lighting' },
+        { id: 'urban', label: '巴黎街头', prompt: 'Milan fashion street photography, realistic textures, natural sunlight' },
+        { id: 'nature', label: '北欧森林', prompt: 'Nordic forest, realistic organic textures, soft natural light' },
+        { id: 'office', label: '现代办公', prompt: 'Modern minimalist office, realistic glass reflections' },
+        { id: 'luxury', label: '豪华室内', prompt: 'Luxury estate interior, marble floors, soft cinematic lighting' },
+        { id: 'beach', label: '极简海滩', prompt: 'Realistic ocean coast, fine sand, clear horizon' },
+        { id: 'minimalist_podium', label: '极简几何展台', prompt: 'Minimalist architecture podium, accurate physical shadows' },
+        { id: 'street_cafe', label: '街头咖啡馆', prompt: 'Outdoor milan cafe, textured wooden furniture, natural vibes' },
+        { id: 'modern_home', label: '现代温馨家居', prompt: 'Cozy living room, high-detail fabric, warm light' },
+        { id: 'neon_cyberpunk', label: '赛博霓线街头', prompt: 'Realistic neon street, asphalt reflections, cinematic night' },
+        { id: 'art_gallery', label: '当代艺术画廊', prompt: 'Contemporary gallery, clean white walls, professional lighting' },
+        { id: 'desert_dunes', label: '旷野无垠沙丘', prompt: 'Authentic desert dunes, sand patterns, harsh dramatic sun' },
+        { id: 'botanical_garden', label: '热效植物温室', prompt: 'Lush greenhouse, realistic plant shadows, humid depth' },
+        { id: 'vintage_mansion', label: '欧洲复古庄园', prompt: 'Vintage estate, wood carving, historical textures' },
+        { id: 'crystal_lake', label: '纯净天空之镜', prompt: 'Calm reflective water, perfect sky mirror' },
+        { id: 'color_block', label: '高反差色彩棚', prompt: 'Vibrant color block studio, sharp geometric shadows' }
+    ],
+    TIMES: [
+        { id: 'morning', label: '早上', prompt: 'early morning soft light, fresh cool atmosphere' },
+        { id: 'noon', label: '中午', prompt: 'bright overhead sunlight, neutral high-noon lighting' },
+        { id: 'evening', label: '傍晚', prompt: 'golden hour sunset glow, warm amber lighting' },
+        { id: 'night', label: '晚上', prompt: 'nighttime setting, dark blue sky, artificial ambient lights' }
+    ],
+    LIGHTING: [
+        { id: 'global', label: '全局光', prompt: 'Balanced natural global illumination, 360-degree ambient light, soft shadows' },
+        { id: 'flat', label: '均匀柔光', prompt: 'Professional softbox setup, even exposure, natural shadows' },
+        { id: 'cinematic', label: '电影感光影', prompt: 'Cinematic lighting, dramatic shadow-to-light ratio' },
+        { id: 'golden', label: '黄金时刻', prompt: 'Warm sunset lighting, glowing rim highlight' },
+        { id: 'rembrandt', label: '伦勃朗光', prompt: 'Rembrandt lighting, triangular cheek highlight' },
+        { id: 'harsh_flash', label: 'Y2K硬闪光灯', prompt: 'Direct on-camera hard flash, paparazzi style' }
+    ],
+    POSES: [
+        { label: '站立', prompt: 'statuesque standing pose, weight balanced' },
+        { label: '自信地行走', prompt: 'walking confidently with a rhythmic stride' },
+        { label: '双手叉腰', prompt: 'standing with both hands on hips, fashion stance' },
+        { label: '优雅地坐着', prompt: 'sitting elegantly on a minimalist chair or ledge' },
+        { label: '靠墙站立', prompt: 'leaning naturally against a wall, relaxed editorial mood' },
+        { label: '转身回头凝视', prompt: 'turning body away while glancing back at lens' },
+        { label: '双手插兜', prompt: 'relaxed standing pose with hands in pockets' },
+        { label: '双臂交叉', prompt: 'standing with arms crossed over chest' },
+        { label: '朝镜头走来', prompt: 'dynamic movement walking towards the viewer' },
+        { label: '背对镜头走开', prompt: 'walking away from camera, showing back design' },
+        { label: '整理衣物', prompt: 'candid gesture adjusting a sleeve or lapel' },
+        { label: '看手机', prompt: 'lifestyle fashion pose looking down at a phone' },
+        { label: '伸展双臂', prompt: 'extending arms wide, airy and free mood' },
+        { label: '优雅地舞蹈', prompt: 'graceful dance-like movement, floating fabric' },
+        { label: '动态奔跑', prompt: 'high-action running stride, motion capture' },
+        { label: '欢快跳跃', prompt: 'playful jumping pose, mid-air capture' },
+        { label: '坐在台阶上', prompt: 'sitting comfortably on concrete steps, urban look' },
+        { label: '躺在草地上', prompt: 'lying down on green grass looking up peacefully' },
+        { label: '跪下', prompt: 'kneeling on the floor with both knees, elegant torso' },
+        { label: '蹲着', prompt: 'modern fashion squat pose, looking at lens' },
+        { label: '身体前倾', prompt: 'leaning torso forward towards camera' },
+        { label: '歪头', prompt: 'slight head tilt, charming expression' },
+        { label: '举起一只手', prompt: 'raising one hand up gracefully' },
+        { label: '指向某处', prompt: 'pointing towards a specific direction, active' },
+        { label: '拍手', prompt: 'clapping hands together naturally, joyous moment' },
+        { label: '端着咖啡杯', prompt: 'holding a coffee cup naturally, lifestyle mood' },
+        { label: '系鞋带', prompt: 'bending down to tie shoelaces, showcasing footwear' },
+        { label: '棚拍分腿力量站姿', prompt: 'studio power stance, legs wide, strong presence' },
+        { label: '棚拍叉腰仰头', prompt: 'studio pose, hands on hips, head tilted back' },
+        { label: '棚拍坐凳翘腿', prompt: 'sitting on tall stool, legs elegantly crossed' },
+        { label: '棚拍单臂举过头顶', prompt: 'arm raised high above head, architectural silhouette' },
+        { label: '棚拍斜靠道具桌', prompt: 'leaning diagonally against a minimalist prop table' },
+        { label: '棚拍侧脸凝视远方', prompt: 'side profile, eyes gazing away, contemplative' },
+        { label: '棚拍手部靠近面部', prompt: 'fingers placed delicately near face' },
+        { label: '棚拍对位站姿手撩发', prompt: 'balanced standing pose, hand touching hair' },
+        { label: '棚拍单膝跪地手臂伸展', prompt: 'kneeling on one knee, arms extended wide' }
+    ],
+    EXPRESSIONS: [
+        '自然微笑', '自信微笑', '温柔微笑', '俏皮微笑', '严肃表情', '沉思表情', '惊讶表情', '开心愉悦',
+        '平静安详', '梦幻眼神', '深情注视', '害羞微笑', '开怀大笑', '微微撇嘴', '冷酷高冷', '温暖友善', '优雅端庄', '好奇表情'
+    ],
+    DOF: [
+        { id: 'none', label: '无背景虚化', prompt: 'CRITICAL: Pan-focus mode, f/22 aperture style, background sharp and 8k clear, zero blur' },
+        { id: 'natural', label: '自然虚化', prompt: 'Moderate depth of field, model sharp, background has natural organic depth, f/5.6' },
+        { id: 'bokeh', label: '背景虚化', prompt: 'Shallow depth of field, professional bokeh, subject eyes pin-sharp, f/1.2 lens' }
+    ]
+};
+// Lookbook 组图批量渲染预设
+const LOOKBOOK_PRESETS = [
+    {
+        id: 'commercial_4',
+        title: '电商标准 4 姿态组图',
+        desc: '全景站姿 + 走秀动态 + 45度侧面 + 棚拍坐姿',
+        poses: ['站立', '自信地行走', '转身回头凝视', '棚拍坐凳翘腿']
+    },
+    {
+        id: 'runway_3',
+        title: '秀场走秀 3 姿态组图',
+        desc: '迎面走来 + 动态奔跑 + 离开背影',
+        poses: ['朝镜头走来', '动态奔跑', '背对镜头走开']
+    },
+    {
+        id: 'editorial_4',
+        title: '时尚大片 4 姿态组图',
+        desc: '力量站姿 + 叉腰仰头 + 靠墙倚立 + 高级撩发',
+        poses: ['棚拍分腿力量站姿', '棚拍叉腰仰头', '靠墙站立', '棚拍对位站姿手撩发']
+    },
+    {
+        id: 'commute_4',
+        title: '都市通勤 4 姿态组图',
+        desc: '自然插兜 + 自信行走 + 双臂交叉 + 转身回眸',
+        poses: ['双手插兜', '自信地行走', '双臂交叉', '转身回头凝视']
+    },
+    {
+        id: 'relaxed_4',
+        title: '松弛日常 4 姿态组图',
+        desc: '自然站姿 + 轻松歪头 + 随性撩发 + 微微前倾',
+        poses: ['站立', '歪头', '棚拍对位站姿手撩发', '身体前倾']
+    },
+    {
+        id: 'garment_detail_4',
+        title: '服装展示 4 姿态组图',
+        desc: '正面展示 + 整理衣物 + 转身侧背 + 背面展示',
+        poses: ['站立', '整理衣物', '转身回头凝视', '背对镜头走开']
+    },
+    {
+        id: 'movement_4',
+        title: '动感活力 4 姿态组图',
+        desc: '迎面走来 + 舒展双臂 + 轻盈跳跃 + 动态奔跑',
+        poses: ['朝镜头走来', '伸展双臂', '欢快跳跃', '动态奔跑']
+    },
+    {
+        id: 'elegance_4',
+        title: '优雅气质 4 姿态组图',
+        desc: '侧脸远眺 + 手部近脸 + 单臂举起 + 转身回眸',
+        poses: ['棚拍侧脸凝视远方', '棚拍手部靠近面部', '棚拍单臂举过头顶', '转身回头凝视']
+    }
+];
+// 画幅比例预设：包含 4 个常用基础比例 + 10 个专业电商与社交营销比例
+const ASPECT_RATIOS = [
+    // 基础主流
+    { id: '3:4', label: '小红书/主图', ratio: '3:4', cat: 'hot', desc: '服饰穿搭首选' },
+    { id: '1:1', label: '淘宝/天猫/亚马逊', ratio: '1:1', cat: 'hot', desc: '标准正方形首图' },
+    { id: '9:16', label: '抖音/TikTok/Reels', ratio: '9:16', cat: 'hot', desc: '全屏竖屏短视频' },
+    { id: '16:9', label: '品牌横屏/视频', ratio: '16:9', cat: 'hot', desc: 'PC端宽幅展示' },
+    // 新增 10 个专业电商与社媒营销比例
+    { id: '4:5', label: 'Instagram Feed', ratio: '4:5', cat: 'social', desc: '独立站/IG最佳穿搭' },
+    { id: '2:3', label: 'Pinterest/欧美画册', ratio: '2:3', cat: 'social', desc: '时尚图录经典修长' },
+    { id: '4:3', label: '得物潮流/平板端', ratio: '4:3', cat: 'banner', desc: '得物主图/横版陈列' },
+    { id: '5:4', label: 'PC橱窗推荐位', ratio: '5:4', cat: 'banner', desc: '电商桌面端橱窗图' },
+    { id: '1:2', label: '手淘/天猫长图详情', ratio: '1:2', cat: 'social', desc: '移动端长条穿搭流' },
+    { id: '2:1', label: '移动端顶通Banner', ratio: '2:1', cat: 'banner', desc: 'App首页焦点大图' },
+    { id: '3:2', label: '单反全画幅画报', ratio: '3:2', cat: 'banner', desc: '经典单反横向大片' },
+    { id: '21:9', label: '旗舰店巨幕海报', ratio: '21:9', cat: 'banner', desc: '影院级天幕超宽屏' },
+    { id: '8:10', label: '北美纸质商用画册', ratio: '8:10', cat: 'social', desc: '海外商用杂志排版' },
+    { id: '1:3', label: '侧栏悬浮/全身细节', ratio: '1:3', cat: 'social', desc: '极修长全身走秀图' }
+];
+// 将自定义/扩展电商画幅平滑映射到 Gemini 原生支持的宽高比，同时在 Prompt 中精确约束构图
+const mapToApiRatio = (ratio) => {
+    const supported = ['1:1', '3:4', '4:3', '9:16', '16:9'];
+    if (supported.includes(ratio))
+        return ratio;
+    const [w, h] = ratio.split(':').map(Number);
+    const val = w / h;
+    if (val <= 0.6)
+        return '9:16'; // 如 1:2, 1:3 映射至 9:16 竖屏
+    if (val <= 0.88)
+        return '3:4'; // 如 4:5, 2:3, 8:10 映射至 3:4 竖幅
+    if (val <= 1.15)
+        return '1:1'; // 接近方形
+    if (val <= 1.45)
+        return '4:3'; // 如 5:4 映射至 4:3
+    return '16:9'; // 如 2:1, 3:2, 21:9 映射至 16:9 宽屏
+};
+const ACCESSORY_CATEGORIES = {
+    '裤子': ['瑜伽裤', '西裤', '牛仔裤', '短裤', '休闲裤'],
+    '内搭': ['白色短袖T恤', '白色长袖体恤', '衬衫', '短袖套头', '长袖套头'],
+    '鞋子': ['运动鞋', '拖鞋', '高跟鞋', '靴子', '凉鞋'],
+    '头饰': ['大檐帽', '棒球帽', '渔夫帽', '毛线帽', '墨镜'],
+    '首饰': ['耳环', '金项链', '银项链', '珍珠项链', '戒指']
+};
+const UploadDropzone = ({ onFile, onClick, label, className, children }) => {
+    let isDragging = __initial("isDragging", () => false), setIsDragging = value => {
+        isDragging = typeof value === "function" ? value(isDragging) : value;
+        __states["isDragging"] = isDragging;
+    };
+    const dragDepth = useRef(0);
+    const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+    return (React.createElement("div", { role: "button", tabIndex: 0, "aria-label": label, onClick: onClick, onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onClick();
+            }
+        }, onDragEnter: (event) => {
+            if (!hasFiles(event))
+                return;
+            event.preventDefault();
+            event.stopPropagation();
+            dragDepth.current += 1;
+            setIsDragging(true);
+        }, onDragOver: (event) => {
+            if (!hasFiles(event))
+                return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.dataTransfer.dropEffect = 'copy';
+        }, onDragLeave: (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (dragDepth.current === 0)
+                setIsDragging(false);
+        }, onDrop: (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dragDepth.current = 0;
+            setIsDragging(false);
+            const files = Array.from(event.dataTransfer?.files || []);
+            if (!files.length)
+                return;
+            // 每个区域仍为单图：多张拖入时，只使用第一张图片。
+            const file = files.find(item => item.type.startsWith('image/'));
+            if (!file) {
+                onFile(files[0]);
+                return;
+            }
+            onFile(file);
+        }, className: `vg-upload-dropzone ${isDragging ? 'vg-upload-dragging' : ''} ${className}` },
+        children,
+        isDragging && React.createElement("span", { className: "vg-drop-overlay" },
+            React.createElement(ImagePlus, { size: 22 }),
+            React.createElement("span", null, "\u677E\u5F00\u4E0A\u4F20\u56FE\u7247"))));
+};
+const UploadField = ({ title, value, inputRef, onFile, onClear, disabled, compact = false }) => (React.createElement("div", { className: `t-upload-field ${compact ? 't-upload-compact' : ''}` },
+    React.createElement("div", { className: "t-label-row" },
+        React.createElement("span", null, title),
+        value && React.createElement("button", { type: "button", className: "t-link", disabled: disabled, onClick: onClear, "aria-label": `删除${title}` },
+            React.createElement(X, { size: 12 }),
+            "\u5220\u9664")),
+    React.createElement(UploadDropzone, { label: `上传${title}`, onClick: () => {
+            if (!disabled)
+                inputRef.current?.click();
+        }, onFile: file => {
+            if (!disabled)
+                onFile(file);
+        }, className: `t-drop ${value ? 't-drop-filled' : ''} ${disabled ? 't-drop-disabled' : ''}` },
+        React.createElement("input", { type: "file", className: "t-file-input", "aria-label": `选择${title}文件`, accept: "image/*", ref: inputRef, disabled: disabled, onClick: e => e.stopPropagation(), onChange: e => { onFile(e.target.files?.[0]); e.target.value = ''; } }),
+        value ? React.createElement(React.Fragment, null,
+            React.createElement("img", { src: value, alt: title, draggable: false }),
+            React.createElement("span", { className: "t-replace" }, "\u70B9\u51FB\u6216\u62D6\u5165\u66FF\u6362")) : React.createElement(React.Fragment, null,
+            React.createElement(ImagePlus, { size: compact ? 20 : 23, strokeWidth: 1.4 }),
+            React.createElement("span", null, compact ? '点击 / 拖入' : '点击选择或拖入图片')))));
+const Field = ({ title, children }) => React.createElement("label", { className: "t-field" },
+    React.createElement("span", null, title),
+    children);
+const Select = ({ value, onChange, options, disabled, label }) => React.createElement("select", { "aria-label": label, value: value, disabled: disabled, onChange: e => onChange(e.target.value) }, options.map(o => React.createElement("option", { key: o.id ?? o.label ?? o, value: o.id ?? o.label ?? o }, o.label ?? o)));
+const Segments = ({ value, onChange, items, disabled, label }) => React.createElement("div", { className: "t-segments", role: "group", "aria-label": label }, items.map(o => React.createElement("button", { type: "button", key: o.id, disabled: disabled, "aria-pressed": value === o.id, onClick: () => onChange(o.id) }, o.label)));
+const TOOL_STYLES = `
+.t-app{--ink:#262b23;--muted:#737d6d;--line:#e2e6dc;--accent:#62754a;display:grid;grid-template-columns:minmax(330px,370px) minmax(0,1fr);gap:18px;padding:18px;background:#f5f6f2;min-height:100dvh;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;font-size:13px;line-height:1.5}
+.t-app *{box-sizing:border-box}.t-app button,.t-app select,.t-app textarea{font:inherit}.t-app button{cursor:pointer}.t-app button:disabled{cursor:not-allowed;opacity:.5}.t-app button:focus-visible,.t-app select:focus-visible,.t-app textarea:focus-visible,.t-app [tabindex]:focus-visible,.t-app summary:focus-visible{outline:2px solid #7f9467;outline-offset:3px}.t-app button{transition:background .15s,border-color .15s}.t-app button svg{flex-shrink:0}.t-app .t-file-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;z-index:2;cursor:pointer}.t-app .t-file-input:disabled{cursor:not-allowed}
+.t-controls{background:white;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;height:calc(100dvh - 36px);position:sticky;top:18px;min-width:0;overflow:hidden}.t-control-scroll{padding:20px;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#d7dece transparent}.t-group{padding-bottom:19px;margin-bottom:19px;border-bottom:1px solid var(--line)}.t-group:last-child{margin:0;border:0;padding:0}.t-group-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;margin-bottom:12px}.t-required,.t-value{font-size:10px;font-weight:400;color:#86917b}.t-value{background:#f1f5ea;padding:2px 7px;border-radius:4px;color:#64784c}.t-garments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.t-label-row{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:7px;font-size:11px}.t-link{display:inline-flex;align-items:center;gap:1px;font-size:10px!important;border:0;background:none;padding:0;color:#7d876f}.t-upload-field{min-width:0}.t-drop{position:relative;height:118px;background:#fafbf8;border:1px dashed #d4dcc8;border-radius:7px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;text-align:center;cursor:pointer;color:#89977b;overflow:hidden}.t-drop>span{font-size:11px}.t-upload-compact .t-drop{height:90px}.t-upload-compact .t-drop>span{font-size:10px}.t-drop-filled img{width:100%;height:100%;object-fit:contain;pointer-events:none}.t-drop .t-replace{position:absolute;bottom:0;left:0;right:0;padding:4px;background:#ffffffec;font-size:9px;opacity:0}.t-drop:hover .t-replace,.t-drop:focus-visible .t-replace{opacity:1}.t-drop-disabled{cursor:not-allowed}.t-app .vg-upload-dragging{border:1px solid #7c955e;background:#eff5e6;box-shadow:0 0 0 3px #7c955e20}.t-app .vg-drop-overlay{position:absolute;inset:0;background:#eef5e5f2;color:#5d7543;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;pointer-events:none;font-size:11px;padding:7px}
+.t-segments{display:flex;gap:3px;background:#f1f3ed;padding:3px;border-radius:7px;margin-bottom:12px}.t-segments button{flex:1;border:1px solid transparent;background:none;color:#818b75;padding:7px 5px;border-radius:5px;font-size:11px;white-space:nowrap}.t-segments button[aria-pressed=true]{background:white;border-color:#e1e6d8;color:#313d29}.t-chips{display:flex;flex-wrap:wrap;gap:6px}.t-chips button{border:1px solid #e2e7d9;background:white;color:#6c795e;border-radius:5px;padding:6px 10px;font-size:11px}.t-chips button[aria-pressed=true]{background:#edf2e6;border-color:#98aa7e;color:#4d6335}.t-models button{flex:1 0 27%}.t-fields{display:flex;flex-direction:column;gap:10px}.t-field{display:flex;flex-direction:column;gap:6px;min-width:0}.t-field>span{font-size:11px;color:#7f8a74}.t-app select{width:100%;min-width:0;padding:8px 24px 8px 9px;min-height:36px;border:1px solid #e0e6d7;border-radius:6px;background:white;color:#3e4a34;font-size:12px}.t-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.t-space{margin-top:12px}.t-details summary,.t-advanced summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;font-size:12px;font-weight:500}.t-details summary::-webkit-details-marker,.t-advanced summary::-webkit-details-marker{display:none}.t-details summary>span{margin-left:auto;color:#8c967f;font-weight:400;font-size:10px}.t-details[open] summary>svg,.t-advanced[open] summary>svg{transform:rotate(180deg)}.t-details-body{padding-top:12px}.t-category{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:11px}.t-category button{padding:3px 2px;color:#8a947e;background:none;border:0;border-bottom:1px solid transparent;font-size:11px}.t-category button[aria-pressed=true]{color:#51673b;border-bottom-color:#82996a}.t-ratios{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-height:142px;overflow:auto;scrollbar-width:thin}.t-ratios button{display:flex;flex-direction:column;gap:3px;align-items:center;min-width:0;background:#fff;border:1px solid #e1e6d9;border-radius:6px;padding:7px 3px}.t-ratios strong{font-size:12px;font-weight:500}.t-ratios button>span{font-size:9px;color:#8a947f;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.t-ratios button[aria-pressed=true]{background:#f0f5e8;border-color:#95a97b;color:#4d6335}.t-advanced{margin-top:13px}.t-advanced summary{font-size:11px;color:#7f8a74}.t-advanced .t-chips{margin-top:10px}
+.t-execute{border-top:1px solid var(--line);padding:16px 20px;background:#fdfefb;flex-shrink:0}.t-execute .t-segments{margin-bottom:11px}.t-execute .t-field{margin-bottom:12px}.t-primary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;background:#617448;color:white;border:1px solid #617448;border-radius:7px;padding:10px 16px;font-size:12px;font-weight:500}.t-primary:hover:not(:disabled){background:#50633a}.t-execute>.t-primary{width:100%}.t-primary:disabled{background:#a8b499;border-color:#a8b499;opacity:.7!important}.t-pose-reference{font-size:11px;color:#748465;line-height:1.7;margin:0 0 12px;padding:9px 10px;background:#f2f6eb;border:1px solid #e1e8d5;border-radius:6px}.t-preset-description{font-size:10px;line-height:1.7;color:#8a947e;margin:-3px 0 11px}.t-input-hint{text-align:center;font-size:10px;color:#8a947e;margin:8px 0 0}.t-results{min-width:0;border:1px solid var(--line);border-radius:12px;background:white;display:flex;flex-direction:column;min-height:calc(100dvh - 36px);padding:18px;gap:14px;position:relative}.t-results-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;flex-wrap:wrap}.t-results-header>span{font-size:13px;font-weight:500}.t-result-actions,.t-edit-actions{display:flex;gap:8px;flex-wrap:wrap}.t-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #e0e6d8;border-radius:6px;background:white;color:#67785a;padding:7px 10px;min-height:32px;font-size:11px;white-space:nowrap}.t-button:hover:not(:disabled){background:#f5f8ef}.t-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px;color:#a4ae98;font-size:12px;min-height:170px;flex:1}.t-results>.t-empty{border:1px dashed #e2e7da;border-radius:8px;background:#fafbf8}.t-canvas{height:clamp(280px,63dvh,760px);min-width:0;display:flex;align-items:center;justify-content:center;background:#f6f7f3;border:1px solid #edf0e7;border-radius:8px;overflow:hidden;padding:12px}.t-canvas>img{display:block;width:100%;height:100%;object-fit:contain}.t-progress{display:flex;align-items:center;gap:8px;font-size:11px;color:#71815e;background:#f4f8ed;padding:9px 12px;border-radius:7px}.t-progress progress{margin-left:auto;max-width:120px;accent-color:#758b58;height:5px}.t-image-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.t-extend{display:flex;gap:7px;align-items:center;min-width:0}.t-extend select{width:160px;font-size:11px}.t-result-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px}.t-result-card{display:flex;flex-direction:column;min-width:0;padding:4px;background:#fff;border:1px solid #e3e8da;border-radius:7px;color:#839075;text-align:left}.t-result-card>div{height:140px;background:#f8faf4;display:flex;align-items:center;justify-content:center;border-radius:4px;overflow:hidden}.t-result-card img{width:100%;height:100%;object-fit:contain}.t-result-card>span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;padding:7px 4px 3px}.t-result-card.t-result-selected{border-color:#839c64;background:#f9fcf3;box-shadow:0 0 0 1px #839c6430}.t-error{display:flex;align-items:flex-start;gap:8px;background:#fff5f2;border:1px solid #efdbd1;border-radius:7px;padding:12px;color:#9a604c;font-size:12px}.t-error>span{flex:1;overflow-wrap:anywhere}.t-error button{border:0;background:none;color:inherit;padding:0}.t-error>svg{flex-shrink:0}
+.t-overlay{position:fixed;inset:0;z-index:2000;background:#20251c66;backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px}.t-modal{width:min(480px,100%);background:white;border:1px solid var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:17px}.t-modal-title{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500}.t-modal textarea{border:1px solid var(--line);border-radius:7px;min-height:130px;padding:12px;resize:vertical;line-height:1.8;font-size:13px;width:100%}.t-modal-actions{display:flex;gap:8px;justify-content:flex-end}.t-modal-actions .t-primary{min-height:36px}.t-full-preview{background:#f8faf5f5;padding:65px 24px 24px;z-index:2200}.t-full-preview>img{width:100%;height:100%;object-fit:contain}.t-close-preview{position:absolute;top:18px;right:22px;display:flex;align-items:center;gap:7px;border:1px solid #dfe5d6;border-radius:7px;background:white;padding:8px 13px;color:#5b6c4c;font-size:12px}
+@media(min-width:1600px){.t-app{grid-template-columns:400px minmax(0,1fr)}}
+@media(max-width:1050px){.t-app{grid-template-columns:330px minmax(0,1fr);gap:12px;padding:12px}.t-controls{height:calc(100dvh - 24px);top:12px}.t-control-scroll{padding:16px}.t-execute{padding:14px 16px}.t-results{padding:14px;min-height:calc(100dvh - 24px)}.t-image-tools{align-items:stretch}.t-extend{width:100%}.t-extend select{flex:1;width:auto}}
+@media(max-width:720px){.t-app{display:flex;flex-direction:column;padding:12px;gap:12px}.t-controls{height:auto;position:static;overflow:visible}.t-control-scroll{overflow:visible}.t-execute{position:static}.t-results{min-height:420px}.t-results>.t-empty{min-height:330px}.t-canvas{height:430px}.t-results-header{gap:8px}.t-result-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.t-result-card>div{height:120px}.t-result-actions{gap:5px}.t-button{padding:7px 8px}.t-full-preview{padding-left:12px;padding-right:12px}.t-progress{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.t-app *{animation:none!important;transition:none!important}}
+`;
+function App() {
+    let generationMode = __initial("generationMode", () => 'single'), setGenerationMode = value => {
+        generationMode = typeof value === "function" ? value(generationMode) : value;
+        __states["generationMode"] = generationMode;
+    };
+    let poseSource = __initial("poseSource", () => 'preset'), setPoseSource = value => {
+        poseSource = typeof value === "function" ? value(poseSource) : value;
+        __states["poseSource"] = poseSource;
+    };
+    let uiBusy = __initial("uiBusy", () => false), setUiBusy = value => {
+        uiBusy = typeof value === "function" ? value(uiBusy) : value;
+        __states["uiBusy"] = uiBusy;
+    };
+    const taskLock = useRef(false);
+    let activeModelTab = __initial("activeModelTab", () => 'preset'), setActiveModelTab = value => {
+        activeModelTab = typeof value === "function" ? value(activeModelTab) : value;
+        __states["activeModelTab"] = activeModelTab;
+    };
+    let modelImage = __initial("modelImage", () => null), setModelImage = value => {
+        modelImage = typeof value === "function" ? value(modelImage) : value;
+        __states["modelImage"] = modelImage;
+    };
+    let uploads = __initial("uploads", () => ({ front: null, back: null, detail: null })), setUploads = value => {
+        uploads = typeof value === "function" ? value(uploads) : value;
+        __states["uploads"] = uploads;
+    };
+    let sceneMode = __initial("sceneMode", () => 'preset'), setSceneMode = value => {
+        sceneMode = typeof value === "function" ? value(sceneMode) : value;
+        __states["sceneMode"] = sceneMode;
+    };
+    let sceneRefImage = __initial("sceneRefImage", () => null), setSceneRefImage = value => {
+        sceneRefImage = typeof value === "function" ? value(sceneRefImage) : value;
+        __states["sceneRefImage"] = sceneRefImage;
+    };
+    let activeAccessoryTab = __initial("activeAccessoryTab", () => '裤子'), setActiveAccessoryTab = value => {
+        activeAccessoryTab = typeof value === "function" ? value(activeAccessoryTab) : value;
+        __states["activeAccessoryTab"] = activeAccessoryTab;
+    };
+    let activeRatioCategory = __initial("activeRatioCategory", () => 'all'), setActiveRatioCategory = value => {
+        activeRatioCategory = typeof value === "function" ? value(activeRatioCategory) : value;
+        __states["activeRatioCategory"] = activeRatioCategory;
+    };
+    // 参数配置
+    let params = __initial("params", () => ({
+        modelType: 'high_fashion',
+        modelMode: 'preset',
+        pairings: [],
+        customPairingsText: '',
+        time: 'noon',
+        scene: 'white_studio',
+        lighting: 'global',
+        pose: '站立',
+        expression: '自然微笑',
+        composition: 'full',
+        dof: 'natural',
+        aspectRatio: '3:4'
+    })), setParams = value => {
+        params = typeof value === "function" ? value(params) : value;
+        __states["params"] = params;
+    };
+    let selectedLookbookPreset = __initial("selectedLookbookPreset", () => 'commercial_4'), setSelectedLookbookPreset = value => {
+        selectedLookbookPreset = typeof value === "function" ? value(selectedLookbookPreset) : value;
+        __states["selectedLookbookPreset"] = selectedLookbookPreset;
+    };
+    let batchProgress = __initial("batchProgress", () => null), setBatchProgress = value => {
+        batchProgress = typeof value === "function" ? value(batchProgress) : value;
+        __states["batchProgress"] = batchProgress;
+    }; // { current: 0, total: 0, currentPose: '' }
+    let generatedImages = __initial("generatedImages", () => []), setGeneratedImages = value => {
+        generatedImages = typeof value === "function" ? value(generatedImages) : value;
+        __states["generatedImages"] = generatedImages;
+    };
+    let benchmarkId = __initial("benchmarkId", () => null), setBenchmarkId = value => {
+        benchmarkId = typeof value === "function" ? value(benchmarkId) : value;
+        __states["benchmarkId"] = benchmarkId;
+    };
+    let isProcessing = __initial("isProcessing", () => false), setIsProcessing = value => {
+        isProcessing = typeof value === "function" ? value(isProcessing) : value;
+        __states["isProcessing"] = isProcessing;
+    };
+    let errorMsg = __initial("errorMsg", () => ''), setErrorMsg = value => {
+        errorMsg = typeof value === "function" ? value(errorMsg) : value;
+        __states["errorMsg"] = errorMsg;
+    };
+    let enlargedImage = __initial("enlargedImage", () => null), setEnlargedImage = value => {
+        enlargedImage = typeof value === "function" ? value(enlargedImage) : value;
+        __states["enlargedImage"] = enlargedImage;
+    };
+    let showFloatingInput = __initial("showFloatingInput", () => false), setShowFloatingInput = value => {
+        showFloatingInput = typeof value === "function" ? value(showFloatingInput) : value;
+        __states["showFloatingInput"] = showFloatingInput;
+    };
+    let floatingPrompt = __initial("floatingPrompt", () => ''), setFloatingPrompt = value => {
+        floatingPrompt = typeof value === "function" ? value(floatingPrompt) : value;
+        __states["floatingPrompt"] = floatingPrompt;
+    };
+    let selectedPoseForExtension = __initial("selectedPoseForExtension", () => PRESETS.POSES[0].label), setSelectedPoseForExtension = value => {
+        selectedPoseForExtension = typeof value === "function" ? value(selectedPoseForExtension) : value;
+        __states["selectedPoseForExtension"] = selectedPoseForExtension;
+    };
+    const canvasContainerRef = useRef(null);
+    const imageRef = useRef(null);
+    const modelRefInputRef = useRef(null);
+    const sceneRefInputRef = useRef(null);
+    const fileInputRefs = {
+        front: useRef(null), back: useRef(null), detail: useRef(null)
+    };
+    const activeImage = generatedImages.find(i => i.id === benchmarkId);
+    const anyLoading = generatedImages.some(i => i.loading);
+    const isModelReady = params.modelMode === 'preset' || modelImage;
+    const ANTI_AI_PROMPT = `
+  CRITICAL REALISM PROTOCOL:
+  - ELIMINATE AI SMOOTHNESS: Subject skin MUST show organic micro-pores and realistic sub-surface scattering.
+  - EDGE INTEGRITY: Clothing and model edges MUST be sharp.
+  - NATURAL BOKEH: Background blur must be purely optical.
+  - RAW QUALITY: Image looks like a high-end 8k photography raw file.
+  `;
+    const getFullParamsPrompt = (overridePose = null, preserveModelPose = false) => {
+        const poseName = overridePose || params.pose;
+        const activePoseObj = PRESETS.POSES.find(x => x.label === poseName);
+        const p = preserveModelPose
+            ? 'POSE SOURCE — MODEL REFERENCE IMAGE 2: Preserve the exact body pose, torso orientation, head angle, gaze direction, arm and hand placement, leg placement and weight distribution of the person in Image 2. Do not replace this with a standing pose or another action. Preserve visible joint relationships within the requested framing; do not invent unseen limbs. Ignore the poses of people in garment or environment references.'
+            : (sceneMode === 'preset' && activePoseObj) ? `Model Pose: ${activePoseObj.prompt}.` : '';
+        const e = `Expression: ${params.expression}.`;
+        const c = params.composition === 'full' ? 'FULL BODY wide shot.' : 'HALF BODY portrait.';
+        const d = `OPTICAL FOCUS: ${PRESETS.DOF.find(x => x.id === params.dof).prompt}.`;
+        const ar = `Aspect Ratio: ${params.aspectRatio}.`;
+        return `${p} ${e} ${c} ${d} ${ar}`;
+    };
+    const getScenePrompt = () => {
+        if (sceneMode === 'reference' && sceneRefImage) {
+            return `STRICT ENVIRONMENTAL REFERENCE: Clone lighting, color, and background from Image 2. If a person is present, replicate their EXACT pose.`;
+        }
+        const s = PRESETS.SCENES.find(x => x.id === params.scene).prompt;
+        const t = PRESETS.TIMES.find(x => x.id === params.time).prompt;
+        const l = PRESETS.LIGHTING.find(x => x.id === params.lighting).prompt;
+        return `Background: ${s}. Lighting: ${l}. Time: ${t}.`;
+    };
+    const getAccessoriesPrompt = () => {
+        const p = params.pairings.length > 0 ? ` Wearing: ${params.pairings.join(', ')}.` : '';
+        const cp = params.customPairingsText ? ` Styled with: ${params.customPairingsText}.` : '';
+        return `${p}${cp}`;
+    };
+    const compressImage = (dataUrl, maxWidth = 1024) => {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let width = img.width;
+                let height = img.height;
+                if (width > maxWidth) {
+                    height = Math.round((maxWidth / width) * height);
+                    width = maxWidth;
+                }
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL('image/jpeg', 0.85));
+            };
+            img.src = dataUrl;
+        });
+    };
+    const callAPIWithBackoff = async (p, c, a = [], targetRatio = params.aspectRatio) => {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
+        const execute = async () => {
+            const parts = [{ text: p + ANTI_AI_PROMPT }];
+            if (c?.includes(','))
+                parts.push({ inlineData: { mimeType: "image/jpeg", data: c.split(',')[1] } });
+            a.forEach(img => {
+                if (img?.includes(','))
+                    parts.push({ inlineData: { mimeType: "image/jpeg", data: img.split(',')[1] } });
+            });
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts }],
+                    generationConfig: {
+                        responseModalities: ["TEXT", "IMAGE"],
+                        temperature: 0.25,
+                        imageConfig: { aspectRatio: mapToApiRatio(targetRatio) }
+                    }
+                })
+            });
+            if (!res.ok)
+                throw new Error(`${res.status}`);
+            const data = await res.json();
+            return `data:image/jpeg;base64,${data.candidates[0].content.parts.find(p => p.inlineData).inlineData.data}`;
+        };
+        const delays = [1000, 2000, 4000];
+        let lastErr;
+        for (let i = 0; i <= delays.length; i++) {
+            try {
+                return await execute();
+            }
+            catch (e) {
+                lastErr = e;
+                if (e.message !== "401" && i < delays.length)
+                    await new Promise(r => setTimeout(r, delays[i]));
+                else
+                    break;
+            }
+        }
+        throw lastErr;
+    };
+    const handleFileChange = (e, type) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            if (!file.type.startsWith('image/'))
+                return setErrorMsg('请上传图片文件，例如 JPG、PNG 或 WebP');
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                const b64 = await compressImage(event.target.result, 1024);
+                if (type === 'modelRef') {
+                    setModelImage(b64);
+                    setParams(p => ({ ...p, modelMode: 'upload' }));
+                }
+                else if (type === 'sceneRef')
+                    setSceneRefImage(b64);
+                else
+                    setUploads(prev => ({ ...prev, [type]: b64 }));
+            };
+            reader.readAsDataURL(file);
+        }
+    };
+    const downloadImage = (url, prefix = 'vogue-master') => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${prefix}-${Date.now()}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    };
+    const downloadAllImages = () => {
+        const completed = generatedImages.filter(img => !img.loading && img.url);
+        if (completed.length === 0)
+            return;
+        completed.forEach((img, idx) => {
+            setTimeout(() => downloadImage(img.url, `vogue-studio-${idx}`), idx * 400);
+        });
+    };
+    const togglePairing = (item) => {
+        setParams(prev => ({ ...prev, pairings: prev.pairings.includes(item) ? prev.pairings.filter(i => i !== item) : [...prev.pairings, item] }));
+    };
+    const runGeneration = async () => {
+        if (!uploads.front)
+            return setErrorMsg("请上传正面款式图");
+        if (params.modelMode === 'upload' && !modelImage)
+            return setErrorMsg("请提供模特参考图");
+        if (sceneMode === 'reference' && !sceneRefImage)
+            return setErrorMsg("请上传环境参考图");
+        setIsProcessing(true);
+        const fId = `f-${Date.now()}`;
+        // 仅单张请求启用；套图与指定动作延伸继续使用各自的姿态规则。
+        const preserveModelPose = poseSource === 'reference' && params.modelMode === 'upload' && !!modelImage;
+        const mDNA = params.modelMode === 'preset' ? PRESETS.MODELS.find(m => m.id === params.modelType).desc : 'STRICT IDENTITY LOCK: Match traits from reference image.';
+        setGeneratedImages(prev => [{ id: fId, loading: true, label: preserveModelPose ? '参考图原姿势' : params.pose, isFront: true }, ...prev]);
+        setBenchmarkId(fId);
+        try {
+            const additionalRefs = [modelImage, sceneRefImage, uploads.detail].filter(Boolean);
+            // 此模式下原始服装为 Image 1、模特为 Image 2、环境（若启用）为 Image 3。
+            // 场景参考只提供环境，不能覆盖人物姿势。
+            const scenePrompt = preserveModelPose && sceneMode === 'reference'
+                ? 'ENVIRONMENT REFERENCE IMAGE 3: Use only the background, lighting and color atmosphere from Image 3. Ignore every person and pose in Image 3. The person and pose must come exclusively from model reference Image 2.'
+                : getScenePrompt();
+            const referenceRoles = preserveModelPose
+                ? 'REFERENCE ROLES: Image 1 supplies garment design, color, construction and fabric only; ignore its wearer identity and pose. Image 2 supplies the exact model identity AND original pose; replace only the target garment using Image 1, while applying the selected styling, background, framing and lighting. Do not copy the reference garment from Image 2.'
+                : '';
+            const res = await callAPIWithBackoff(`[MASTER RENDER] ${getFullParamsPrompt(null, preserveModelPose)} ${scenePrompt} ${getAccessoriesPrompt()} Identity: ${mDNA}. Garment: Image 1. ${referenceRoles} 8k high-fidelity.`, uploads.front, additionalRefs.slice(0, 3));
+            setGeneratedImages(prev => prev.map(img => img.id === fId ? { ...img, url: res, loading: false } : img));
+        }
+        catch (e) {
+            setGeneratedImages(prev => prev.filter(img => img.id !== fId));
+            setErrorMsg(String(e.message || e));
+        }
+        finally {
+            setIsProcessing(false);
+        }
+    };
+    const handleGenerateLookbookBatch = async () => {
+        if (!uploads.front)
+            return setErrorMsg("请先上传服装正面款式图");
+        if (params.modelMode === 'upload' && !modelImage)
+            return setErrorMsg("请提供模特参考图");
+        if (sceneMode === 'reference' && !sceneRefImage)
+            return setErrorMsg("请上传环境参考图");
+        const presetObj = LOOKBOOK_PRESETS.find(p => p.id === selectedLookbookPreset);
+        if (!presetObj)
+            return;
+        setIsProcessing(true);
+        const mDNA = params.modelMode === 'preset' ? PRESETS.MODELS.find(m => m.id === params.modelType).desc : 'STRICT IDENTITY LOCK: Match traits from reference image.';
+        const totalPoses = presetObj.poses.length;
+        // 批次内固定首张母图，后续图片始终回到母图，不使用上一张结果接力。
+        let batchMasterImage = null;
+        setBatchProgress({ current: 0, total: totalPoses, currentPose: presetObj.poses[0] });
+        const batchTaskIds = presetObj.poses.map((poseName, index) => ({
+            id: `lookbook-${Date.now()}-${index}`,
+            poseName,
+            loading: true
+        }));
+        setGeneratedImages(prev => [
+            ...batchTaskIds.map(task => ({
+                id: task.id,
+                loading: true,
+                label: `Lookbook-${task.poseName}`,
+                isLookbook: true
+            })),
+            ...prev
+        ]);
+        setBenchmarkId(batchTaskIds[0].id);
+        const renderPose = async (i) => {
+            const task = batchTaskIds[i];
+            setBatchProgress({ current: i + 1, total: totalPoses, currentPose: task.poseName });
+            setBenchmarkId(task.id);
+            try {
+                const isMasterShot = i === 0;
+                const primaryImage = isMasterShot ? uploads.front : batchMasterImage;
+                if (!primaryImage)
+                    throw new Error('套图母图尚未生成，请重新生成整套作品');
+                // 保持四张参考图预算：母图 + 原始服装 + 模特 + 环境（无环境时补充细节）。
+                // 每个图片编号都按实际传入顺序生成，避免模特图与环境图错位。
+                const referenceImages = [];
+                const referenceRoles = [];
+                const addReference = (image, role) => {
+                    if (!image || referenceImages.length >= 3)
+                        return;
+                    referenceImages.push(image);
+                    referenceRoles.push(`Image ${referenceImages.length + 1}: ${role}`);
+                };
+                if (!isMasterShot) {
+                    addReference(uploads.front, 'ORIGINAL GARMENT: preserve the exact garment design, color, pattern, buttons, neckline and fabric. Use only the garment, never copy the wearer identity or pose.');
+                }
+                addReference(modelImage, 'MODEL IDENTITY: preserve this exact person, including face shape, facial features, skin tone, hair and body proportions. Ignore reference clothing, pose and background.');
+                if (sceneMode === 'reference') {
+                    addReference(sceneRefImage, isMasterShot
+                        ? 'ENVIRONMENT: use its background, lighting and color atmosphere. Ignore any person and their pose; follow the requested Lookbook pose.'
+                        : 'ENVIRONMENT SUPPORT: background and lighting only. The fixed master remains authoritative for the scene. Ignore people, garments and poses here.');
+                }
+                addReference(uploads.detail, 'GARMENT DETAIL: preserve original fabric texture, pattern and construction details. Ignore any wearer identity.');
+                const sceneDescription = sceneMode === 'reference'
+                    ? 'Use the explicitly numbered ENVIRONMENT reference for the setting; ignore the pose of any person shown in it.'
+                    : getScenePrompt();
+                // 组图预设的姿态始终生效，环境参考模式也只改变场景。
+                const poseDescription = PRESETS.POSES.find(p => p.label === task.poseName)?.prompt || task.poseName;
+                const promptText = `[LOOKBOOK BATCH ${i + 1}/${totalPoses}]
+REFERENCE MAP:
+Image 1: ${isMasterShot
+                    ? 'ORIGINAL GARMENT: use the exact clothing only. Do not derive model identity from the garment wearer.'
+                    : 'FIXED MASTER: the FIRST successfully generated image of this Lookbook. Preserve its exact person, face shape, hairstyle, body proportions, entire outfit including trousers, shoes and accessories, background, lighting, color tone and photographic style.'}
+${referenceRoles.join('\n')}
+IDENTITY: ${mDNA}.
+${isMasterShot ? 'Create the first master photograph for the set.' : 'Create another photograph of the SAME person in the SAME outfit and setting. Change ONLY the requested body pose. Do not invent a new face, hairstyle, trousers, shoes or accessories. Original garment and model references reinforce their respective identities; never replace unrelated elements from the master.'}
+REQUESTED POSE: ${poseDescription}.
+${getFullParamsPrompt(task.poseName)} ${sceneDescription} ${getAccessoriesPrompt()}
+8k high-fidelity lookbook photography.`;
+                const res = await callAPIWithBackoff(promptText, primaryImage, referenceImages, params.aspectRatio);
+                if (isMasterShot)
+                    batchMasterImage = res;
+                setGeneratedImages(prev => prev.map(img => img.id === task.id ? { ...img, url: res, loading: false } : img));
+            }
+            catch (err) {
+                setGeneratedImages(prev => prev.map(img => img.id === task.id ? { ...img, loading: false, isError: true } : img));
+                setErrorMsg(`姿态 "${task.poseName}" 渲染失败: ` + (err.message || err));
+                if (i === 0) {
+                    // 首张失败时停止整套，禁止剩余姿态退回独立生图。
+                    const pendingIds = new Set(batchTaskIds.slice(1).map(item => item.id));
+                    setGeneratedImages(prev => prev.filter(img => !pendingIds.has(img.id)));
+                    setErrorMsg('套图首张母图生成失败，本次套图已停止：' + (err.message || err));
+                }
+            }
+        };
+        await renderPose(0);
+        if (batchMasterImage) {
+            await runImageBatch(batchTaskIds.slice(1).map((_, index) => index + 1), renderPose);
+        }
+        setIsProcessing(false);
+        setBatchProgress(null);
+    };
+    const handleGenerateSpecificPose = async () => {
+        // 优先采用当前画布激活的图片，或最新一张生成好的高清结果图
+        const currentFront = (activeImage && !activeImage.loading) ? activeImage : generatedImages.find(i => !i.loading && i.url);
+        if (!currentFront)
+            return setErrorMsg("请先在左侧配置并提交渲染任务，生成基础图片。");
+        const poseObj = PRESETS.POSES.find(p => p.label === selectedPoseForExtension);
+        const tId = `ext-${Date.now()}`;
+        setGeneratedImages(prev => [{ id: tId, loading: true, label: `延展-${poseObj.label}`, isFront: true }, ...prev]);
+        setBenchmarkId(tId);
+        try {
+            const mDNA = params.modelMode === 'preset' ? PRESETS.MODELS.find(m => m.id === params.modelType).desc : 'STRICT IDENTITY LOCK: Match traits from reference image.';
+            // 核心优化：将上一张成图设为 Image 1 核心视觉参考，同时强制带上当前的场景、光影、时段与画幅参数
+            const promptText = `[POSE EXTENSION / SPECIFIC POSE]
+      PRIMARY VISUAL REFERENCE: Image 1 is the previously generated baseline photo (containing model, garment, background, and lighting environment).
+      NEW ACTION/POSE: ${poseObj.prompt}.
+      STRICT CONSISTENCY RULES:
+      1. ENVIRONMENT & LIGHTING LOCK: Replicate the EXACT background, floor, indoor/outdoor scene, ambient lighting, color tone, and atmosphere from Image 1. Also align with: ${getScenePrompt()}.
+      2. MODEL IDENTITY LOCK: Replicate exact facial features, skin texture, hair style, and body proportions from Image 1 (${mDNA}).
+      3. GARMENT LOCK: Maintain exact outfit style, color, pattern, and fabric details from Image 1 (${getAccessoriesPrompt()}).
+      4. Expression: ${params.expression}. Composition: ${params.composition === 'full' ? 'FULL BODY wide shot' : 'HALF BODY portrait'}.
+      5. Aspect Ratio: ${params.aspectRatio}. 8k high-fidelity fashion photography.`;
+            // 传入上一张图片作为主图 (Image 1)，并附加模特与服装原始参考图
+            const additionalRefs = [modelImage, uploads.front, sceneRefImage].filter(Boolean);
+            const res = await callAPIWithBackoff(promptText, currentFront.url, additionalRefs.slice(0, 3), params.aspectRatio);
+            setGeneratedImages(prev => prev.map(img => img.id === tId ? { ...img, url: res, loading: false } : img));
+        }
+        catch (e) {
+            setGeneratedImages(prev => prev.filter(img => img.id !== tId));
+            setErrorMsg(`生成指定动作失败: ` + (e.message || e));
+        }
+    };
+    const handleRegenerate = async () => {
+        if (!activeImage || activeImage.loading)
+            return;
+        const tempId = `regen-${Date.now()}`;
+        setGeneratedImages(prev => [{ id: tempId, loading: true, label: `${activeImage.label}(变体)`, isFront: activeImage.isFront }, ...prev]);
+        setBenchmarkId(tempId);
+        try {
+            const result = await callAPIWithBackoff(`[HI-RES RE-PHOTOGRAPHY] REGENERATE Image 1. 
+      STRICT INSTRUCTION: Maintain exact composition and pose from Image 1. 
+      STRICT IDENTITY DNA: Match Image 2 face and features perfectly. 
+      STRICT GARMENT DNA: Match Image 3 structure. 
+      8k ultra-sharp master quality.`, activeImage.url, [modelImage, uploads.front].filter(Boolean));
+            setGeneratedImages(prev => prev.map(img => img.id === tempId ? { ...img, url: result, loading: false } : img));
+        }
+        catch (err) {
+            setGeneratedImages(prev => prev.filter(img => img.id !== tempId));
+            setErrorMsg(String(err.message || err));
+        }
+    };
+    const handleAreaRefine = async () => {
+        if (!activeImage || activeImage.loading || !floatingPrompt.trim())
+            return;
+        const tempId = 'ref-' + Date.now();
+        setGeneratedImages(prev => [{ id: tempId, loading: true, label: '指令重构版' }, ...prev]);
+        setBenchmarkId(tempId);
+        setShowFloatingInput(false);
+        try {
+            const result = await callAPIWithBackoff(`[NEW GENERATION FROM REFERENCE] 
+      Command: "${floatingPrompt}". 
+      BASE REFERENCE: Image 1. 
+      STRICT IDENTITY LOCK: Replicate Image 2 face. 
+      STRICT GARMENT LOCK: Replicate Image 3 details. 
+      8k high-fidelity.`, activeImage.url, [modelImage, uploads.front].filter(Boolean));
+            setGeneratedImages(prev => prev.map(img => img.id === tempId ? { ...img, url: result, loading: false } : img));
+            setFloatingPrompt('');
+        }
+        catch (err) {
+            setGeneratedImages(prev => prev.filter(img => img.id !== tempId));
+            setErrorMsg(String(err.message || err));
+        }
+    };
+    const busy = uiBusy || isProcessing || anyLoading;
+    const executeTask = async (action) => {
+        if (taskLock.current || busy)
+            return;
+        taskLock.current = true;
+        setUiBusy(true);
+        setErrorMsg('');
+        try {
+            await action();
+        }
+        catch (error) {
+            setErrorMsg(String(error.message || error));
+        }
+        finally {
+            taskLock.current = false;
+            setUiBusy(false);
+        }
+    };
+    const acceptUpload = (file, type) => {
+        if (file)
+            handleFileChange({ target: { files: [file] } }, type);
+    };
+    const selectModelMode = (mode) => {
+        setActiveModelTab(mode);
+        setParams(p => ({ ...p, modelMode: mode }));
+        if (mode === 'preset') {
+            setModelImage(null);
+            setPoseSource('preset');
+        }
+    };
+    const selectSceneMode = (mode) => {
+        setSceneMode(mode);
+        if (mode === 'preset')
+            setSceneRefImage(null);
+    };
+    const clearUpload = (type) => {
+        if (type === 'modelRef') {
+            setModelImage(null);
+            setPoseSource('preset');
+        }
+        else if (type === 'sceneRef')
+            setSceneRefImage(null);
+        else
+            setUploads(prev => ({ ...prev, [type]: null }));
+    };
+    const canSubmit = !!uploads.front && !!isModelReady && (sceneMode !== 'reference' || !!sceneRefImage) && !busy;
+    const hasResult = !!activeImage?.url && !activeImage.loading && !activeImage.isError;
+    return {
+        get generationMode() {
+            return generationMode;
+        },
+        get setGenerationMode() {
+            return setGenerationMode;
+        },
+        get poseSource() {
+            return poseSource;
+        },
+        get setPoseSource() {
+            return setPoseSource;
+        },
+        get uiBusy() {
+            return uiBusy;
+        },
+        get setUiBusy() {
+            return setUiBusy;
+        },
+        get taskLock() {
+            return taskLock;
+        },
+        get activeModelTab() {
+            return activeModelTab;
+        },
+        get setActiveModelTab() {
+            return setActiveModelTab;
+        },
+        get modelImage() {
+            return modelImage;
+        },
+        get setModelImage() {
+            return setModelImage;
+        },
+        get uploads() {
+            return uploads;
+        },
+        get setUploads() {
+            return setUploads;
+        },
+        get sceneMode() {
+            return sceneMode;
+        },
+        get setSceneMode() {
+            return setSceneMode;
+        },
+        get sceneRefImage() {
+            return sceneRefImage;
+        },
+        get setSceneRefImage() {
+            return setSceneRefImage;
+        },
+        get activeAccessoryTab() {
+            return activeAccessoryTab;
+        },
+        get setActiveAccessoryTab() {
+            return setActiveAccessoryTab;
+        },
+        get activeRatioCategory() {
+            return activeRatioCategory;
+        },
+        get setActiveRatioCategory() {
+            return setActiveRatioCategory;
+        },
+        get params() {
+            return params;
+        },
+        get setParams() {
+            return setParams;
+        },
+        get selectedLookbookPreset() {
+            return selectedLookbookPreset;
+        },
+        get setSelectedLookbookPreset() {
+            return setSelectedLookbookPreset;
+        },
+        get batchProgress() {
+            return batchProgress;
+        },
+        get setBatchProgress() {
+            return setBatchProgress;
+        },
+        get generatedImages() {
+            return generatedImages;
+        },
+        get setGeneratedImages() {
+            return setGeneratedImages;
+        },
+        get benchmarkId() {
+            return benchmarkId;
+        },
+        get setBenchmarkId() {
+            return setBenchmarkId;
+        },
+        get isProcessing() {
+            return isProcessing;
+        },
+        get setIsProcessing() {
+            return setIsProcessing;
+        },
+        get errorMsg() {
+            return errorMsg;
+        },
+        get setErrorMsg() {
+            return setErrorMsg;
+        },
+        get enlargedImage() {
+            return enlargedImage;
+        },
+        get setEnlargedImage() {
+            return setEnlargedImage;
+        },
+        get showFloatingInput() {
+            return showFloatingInput;
+        },
+        get setShowFloatingInput() {
+            return setShowFloatingInput;
+        },
+        get floatingPrompt() {
+            return floatingPrompt;
+        },
+        get setFloatingPrompt() {
+            return setFloatingPrompt;
+        },
+        get selectedPoseForExtension() {
+            return selectedPoseForExtension;
+        },
+        get setSelectedPoseForExtension() {
+            return setSelectedPoseForExtension;
+        },
+        get canvasContainerRef() {
+            return canvasContainerRef;
+        },
+        get imageRef() {
+            return imageRef;
+        },
+        get modelRefInputRef() {
+            return modelRefInputRef;
+        },
+        get sceneRefInputRef() {
+            return sceneRefInputRef;
+        },
+        get fileInputRefs() {
+            return fileInputRefs;
+        },
+        get activeImage() {
+            return activeImage;
+        },
+        get anyLoading() {
+            return anyLoading;
+        },
+        get isModelReady() {
+            return isModelReady;
+        },
+        get ANTI_AI_PROMPT() {
+            return ANTI_AI_PROMPT;
+        },
+        get getFullParamsPrompt() {
+            return getFullParamsPrompt;
+        },
+        get getScenePrompt() {
+            return getScenePrompt;
+        },
+        get getAccessoriesPrompt() {
+            return getAccessoriesPrompt;
+        },
+        get compressImage() {
+            return compressImage;
+        },
+        get callAPIWithBackoff() {
+            return callAPIWithBackoff;
+        },
+        get handleFileChange() {
+            return handleFileChange;
+        },
+        get downloadImage() {
+            return downloadImage;
+        },
+        get downloadAllImages() {
+            return downloadAllImages;
+        },
+        get togglePairing() {
+            return togglePairing;
+        },
+        get runGeneration() {
+            return runGeneration;
+        },
+        get handleGenerateLookbookBatch() {
+            return handleGenerateLookbookBatch;
+        },
+        get handleGenerateSpecificPose() {
+            return handleGenerateSpecificPose;
+        },
+        get handleRegenerate() {
+            return handleRegenerate;
+        },
+        get handleAreaRefine() {
+            return handleAreaRefine;
+        },
+        get busy() {
+            return busy;
+        },
+        get executeTask() {
+            return executeTask;
+        },
+        get acceptUpload() {
+            return acceptUpload;
+        },
+        get selectModelMode() {
+            return selectModelMode;
+        },
+        get selectSceneMode() {
+            return selectSceneMode;
+        },
+        get clearUpload() {
+            return clearUpload;
+        },
+        get canSubmit() {
+            return canSubmit;
+        },
+        get hasResult() {
+            return hasResult;
+        }
+    };
+}
+
+;globalThis.__original={get MODEL_NAME(){return MODEL_NAME},get PRESETS(){return PRESETS},get LOOKBOOK_PRESETS(){return LOOKBOOK_PRESETS},get ASPECT_RATIOS(){return ASPECT_RATIOS},get mapToApiRatio(){return mapToApiRatio},get ACCESSORY_CATEGORIES(){return ACCESSORY_CATEGORIES},get UploadDropzone(){return UploadDropzone},get UploadField(){return UploadField},get Field(){return Field},get Select(){return Select},get Segments(){return Segments},get TOOL_STYLES(){return TOOL_STYLES},get App(){return App},createApp:()=>App()};

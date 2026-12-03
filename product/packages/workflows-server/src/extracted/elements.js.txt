@@ -1,0 +1,797 @@
+const SparklesIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z" }),
+    React.createElement("path", { d: "m5 3 1 2.5L8.5 6 6 7 5 9.5 4 7 1.5 6 4 5.5Z" }),
+    React.createElement("path", { d: "m19 17 1 2.5 2.5.5-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" })));
+const SendIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("line", { x1: "22", y1: "2", x2: "11", y2: "13" }),
+    React.createElement("polygon", { points: "22 2 15 22 11 13 2 9 22 2" })));
+const UploadIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }),
+    React.createElement("path", { d: "M12 12v9" }),
+    React.createElement("path", { d: "m16 16-4-4-4 4" })));
+const BotIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("rect", { width: "18", height: "12", x: "3", y: "6", rx: "2" }),
+    React.createElement("circle", { cx: "9", cy: "12", r: "1" }),
+    React.createElement("circle", { cx: "15", cy: "12", r: "1" }),
+    React.createElement("path", { d: "M12 2v4" }),
+    React.createElement("path", { d: "M12 18v4" })));
+const UserIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" }),
+    React.createElement("circle", { cx: "12", cy: "7", r: "4" })));
+const CompareIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }),
+    React.createElement("line", { x1: "12", y1: "3", x2: "12", y2: "21" })));
+const DownloadIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+    React.createElement("polyline", { points: "7 10 12 15 17 10" }),
+    React.createElement("line", { x1: "12", y1: "15", x2: "12", y2: "3" })));
+const MaximizeIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("polyline", { points: "15 3 21 3 21 9" }),
+    React.createElement("polyline", { points: "9 21 3 21 3 15" }),
+    React.createElement("line", { x1: "21", y1: "3", x2: "14", y2: "10" }),
+    React.createElement("line", { x1: "3", y1: "21", x2: "10", y2: "14" })));
+const HistoryIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }),
+    React.createElement("polyline", { points: "3 3 3 8 8 8" }),
+    React.createElement("line", { x1: "12", y1: "7", x2: "12", y2: "12" }),
+    React.createElement("line", { x1: "12", y1: "12", x2: "16", y2: "14" })));
+const RefreshIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }),
+    React.createElement("path", { d: "M3 3v5h5" }),
+    React.createElement("path", { d: "M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" }),
+    React.createElement("path", { d: "M16 16h5v5" })));
+const WandIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "m15 4-2 2 2 2 2-2-2-2Z" }),
+    React.createElement("path", { d: "m20 9-1.5 1.5 1.5 1.5 1.5-1.5L20 9Z" }),
+    React.createElement("path", { d: "m9 18-1.5 1.5 1.5 1.5 1.5-1.5L9 18Z" }),
+    React.createElement("path", { d: "M3 21l9-9" }),
+    React.createElement("path", { d: "M12.2 6.8 17.2 11.8" })));
+const ShirtIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M15 3h6v5l-3 1v12h-12v-12l-3-1v-5h6a3 3 0 0 1 6 0Z" }),
+    React.createElement("path", { d: "M21 8H3" }),
+    React.createElement("path", { d: "M12 22V6" })));
+const XIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("line", { x1: "18", y1: "6", x2: "6", y2: "18" }),
+    React.createElement("line", { x1: "6", y1: "6", x2: "18", y2: "18" })));
+const TagIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l7.3-7.3a1 1 0 0 0 0-1.41L12 2z" }),
+    React.createElement("line", { x1: "7", y1: "7", x2: "7.01", y2: "7" })));
+const LayersIcon = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("polygon", { points: "12 2 2 7 12 12 22 7 12 2" }),
+    React.createElement("polyline", { points: "2 17 12 22 22 17" }),
+    React.createElement("polyline", { points: "2 12 12 17 22 12" })));
+const apiKey = ""; // Environment injected key
+const resizeImage = (file) => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_DIM = 1024;
+                let w = img.width;
+                let h = img.height;
+                if (w > MAX_DIM || h > MAX_DIM) {
+                    if (w > h) {
+                        h = Math.round((h * MAX_DIM) / w);
+                        w = MAX_DIM;
+                    }
+                    else {
+                        w = Math.round((w * MAX_DIM) / h);
+                        h = MAX_DIM;
+                    }
+                }
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/png', 0.9));
+            };
+            img.onerror = () => reject(new Error("图片加载失败"));
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+};
+// 4K 超采样 Canvas 像素级高保真放大器
+const upscaleCanvasHD = (base64Img, scaleFactor = 2.5) => {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+            const targetW = Math.round(img.width * scaleFactor);
+            const targetH = Math.round(img.height * scaleFactor);
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            // 使用最高质量双三次/高保真插值重采样
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            // 导出无损最高质量 4K PNG 格式 (确保文件体积增大到 2MB~6MB，像素极高)
+            const dataUrl = canvas.toDataURL('image/png', 1.0);
+            resolve({ dataUrl, width: targetW, height: targetH });
+        };
+        img.onerror = () => resolve({
+            dataUrl: base64Img.startsWith('data:') ? base64Img : `data:image/png;base64,${base64Img}`,
+            width: 1024,
+            height: 1024
+        });
+        img.src = base64Img.startsWith('data:') ? base64Img : `data:image/png;base64,${base64Img}`;
+    });
+};
+function App() {
+    let messages = __initial("messages", () => [
+        {
+            id: 'welcome',
+            role: 'agent',
+            text: '你好！我是你的 AI 服装元素设计 Copilot。在【绝对保持原衣版型、剪裁与轮廓不变】的前提下，我将深度分析衣服的面料与结构，为你量身推荐契合气质的高级工艺元素（如定制五金、复古刺绣、考究滚边、珠宝纽扣、暗纹编织等）。请上传服装原图！',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            suggestions: []
+        }
+    ]), setMessages = value => {
+        messages = typeof value === "function" ? value(messages) : value;
+        __states["messages"] = messages;
+    };
+    let inputText = __initial("inputText", () => ''), setInputText = value => {
+        inputText = typeof value === "function" ? value(inputText) : value;
+        __states["inputText"] = inputText;
+    };
+    let isGenerating = __initial("isGenerating", () => false), setIsGenerating = value => {
+        isGenerating = typeof value === "function" ? value(isGenerating) : value;
+        __states["isGenerating"] = isGenerating;
+    };
+    let agentStatus = __initial("agentStatus", () => ''), setAgentStatus = value => {
+        agentStatus = typeof value === "function" ? value(agentStatus) : value;
+        __states["agentStatus"] = agentStatus;
+    };
+    let originalImage = __initial("originalImage", () => null), setOriginalImage = value => {
+        originalImage = typeof value === "function" ? value(originalImage) : value;
+        __states["originalImage"] = originalImage;
+    };
+    let versions = __initial("versions", () => []), setVersions = value => {
+        versions = typeof value === "function" ? value(versions) : value;
+        __states["versions"] = versions;
+    };
+    let activeVersionIndex = __initial("activeVersionIndex", () => 0), setActiveVersionIndex = value => {
+        activeVersionIndex = typeof value === "function" ? value(activeVersionIndex) : value;
+        __states["activeVersionIndex"] = activeVersionIndex;
+    };
+    // 改款基准模式：'current' 为叠加当前画布，'original' 为重置回归源图
+    let anchorMode = __initial("anchorMode", () => 'current'), setAnchorMode = value => {
+        anchorMode = typeof value === "function" ? value(anchorMode) : value;
+        __states["anchorMode"] = anchorMode;
+    };
+    let viewMode = __initial("viewMode", () => 'single'), setViewMode = value => {
+        viewMode = typeof value === "function" ? value(viewMode) : value;
+        __states["viewMode"] = viewMode;
+    };
+    let comparePosition = __initial("comparePosition", () => 50), setComparePosition = value => {
+        comparePosition = typeof value === "function" ? value(comparePosition) : value;
+        __states["comparePosition"] = comparePosition;
+    };
+    let compareSubMode = __initial("compareSubMode", () => 'slider'), setCompareSubMode = value => {
+        compareSubMode = typeof value === "function" ? value(compareSubMode) : value;
+        __states["compareSubMode"] = compareSubMode;
+    }; // 'slider' | 'sideBySide'
+    let isFullscreen = __initial("isFullscreen", () => false), setIsFullscreen = value => {
+        isFullscreen = typeof value === "function" ? value(isFullscreen) : value;
+        __states["isFullscreen"] = isFullscreen;
+    };
+    let isDragging = __initial("isDragging", () => false), setIsDragging = value => {
+        isDragging = typeof value === "function" ? value(isDragging) : value;
+        __states["isDragging"] = isDragging;
+    };
+    // HD 超高清重绘下载状态
+    let isHDDownloading = __initial("isHDDownloading", () => false), setIsHDDownloading = value => {
+        isHDDownloading = typeof value === "function" ? value(isHDDownloading) : value;
+        __states["isHDDownloading"] = isHDDownloading;
+    };
+    let hdLoadingMsg = __initial("hdLoadingMsg", () => ''), setHdLoadingMsg = value => {
+        hdLoadingMsg = typeof value === "function" ? value(hdLoadingMsg) : value;
+        __states["hdLoadingMsg"] = hdLoadingMsg;
+    };
+    // 历史生成记录弹窗状态
+    let showHistoryModal = __initial("showHistoryModal", () => false), setShowHistoryModal = value => {
+        showHistoryModal = typeof value === "function" ? value(showHistoryModal) : value;
+        __states["showHistoryModal"] = showHistoryModal;
+    };
+    // 用于记录所有已生成过的灵感，防止重复
+    let usedSuggestions = __initial("usedSuggestions", () => new Set()), setUsedSuggestions = value => {
+        usedSuggestions = typeof value === "function" ? value(usedSuggestions) : value;
+        __states["usedSuggestions"] = usedSuggestions;
+    };
+    let refreshingMsgId = __initial("refreshingMsgId", () => null), setRefreshingMsgId = value => {
+        refreshingMsgId = typeof value === "function" ? value(refreshingMsgId) : value;
+        __states["refreshingMsgId"] = refreshingMsgId;
+    };
+    const chatEndRef = useRef(null);
+    const abortControllerRef = useRef(null);
+    useEffect(() => {
+        const chatContainer = chatEndRef.current?.parentElement;
+        chatContainer?.scrollTo({ top: chatContainer.scrollHeight, behavior: 'smooth' });
+    }, [messages, isGenerating, agentStatus]);
+    const activeVersion = useMemo(() => {
+        if (versions.length === 0)
+            return null;
+        return versions[activeVersionIndex] || versions[versions.length - 1];
+    }, [versions, activeVersionIndex]);
+    // 对比专用的点缀后版本（若当前选中的是 V0，则默认拿最新的改款版本进行对比）
+    const compareTargetVersion = useMemo(() => {
+        if (versions.length <= 1)
+            return null;
+        if (activeVersion && activeVersion.version !== 0)
+            return activeVersion;
+        return versions[versions.length - 1];
+    }, [versions, activeVersion]);
+    const callGemini = async (model, payload, retries = 5, signal) => {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const delays = [1000, 2000, 4000, 8000, 16000];
+        for (let i = 0; i < retries; i++) {
+            if (signal?.aborted)
+                throw new Error("AbortError");
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    signal
+                });
+                const text = await response.text();
+                const data = JSON.parse(text);
+                if (response.ok)
+                    return data;
+                if (response.status === 429 || response.status >= 500)
+                    throw new Error("Retryable");
+                throw new Error(data?.error?.message || "API Error");
+            }
+            catch (err) {
+                if (err.name === 'AbortError' || signal?.aborted)
+                    throw new Error("AbortError");
+                if (i === retries - 1)
+                    throw err;
+                await new Promise(r => setTimeout(r, delays[i]));
+            }
+        }
+    };
+    // 针对特定服装图片，用 vision AI 深度解析并生成专属改款建议
+    const analyzeGarmentAndGenerateSuggestions = async (b64Image, messageId, isUpdateVersion = false, excludeList = []) => {
+        const fallbackCategory = "时尚成衣";
+        const fallbackFabric = "特质面料";
+        // 聚焦于“不改版型、纯增设元素”的丰富灵感池
+        const pool = [
+            "门襟换装做旧黄铜浮雕排扣", "领口边缘增设细致珍珠小滚边", "口袋唇边加入同色哑光小牛皮嵌线",
+            "袖口袖克夫点缀极细暗金刺绣微标", "前胸局部增添立体压褶织带配饰", "衣摆下缘加入细密同色流苏须边",
+            "领圈处增设复古可拆卸金属链扣", "前襟处点缀精工手缝重磅盘扣", "口袋盖增添细密金属铆钉包角",
+            "沿缝线增设高反差法式双走线明线", "肩袖交界处点缀同面料暗褶肩章扣", "腰侧增设精致金属D型扣织带饰条",
+            "领边内嵌微闪银丝编织花边", "胸前添加巴洛克复古金属胸针配饰", "拉链处更换为定制皮革流苏拉头",
+            "袖口增设可调节复古牛角扣绊", "衣身局部融入低调同色系缇花暗纹", "下摆侧缝增设做旧古银扣袢"
+        ];
+        const availablePool = pool.filter(item => !excludeList.includes(item));
+        const shuffledPool = [...availablePool].sort(() => 0.5 - Math.random());
+        const fallbackSuggestions = shuffledPool.slice(0, 6);
+        try {
+            const excludePrompt = excludeList.length > 0
+                ? `\n【绝对禁忌】：请勿出现以下已推荐过的元素：[${excludeList.join('、')}]，请给出全新的点缀细节！`
+                : '';
+            const systemPrompt = isUpdateVersion
+                ? `你是一位顶级高级时装工艺与配饰设计总监。请观察这件服装的最新效果。
+【核心铁律】：绝对不能更改衣服的整体版型、轮廓剪裁、衣长或基本结构！
+请基于当前的面料肌理与风格，推荐6条专属的【新增局部点缀元素方案】（如：特色五金、口袋滚边、精微刺绣、织带辅料、排扣工艺等），每条12字以内，具体明确、极具高级审美。${excludePrompt}`
+                : `你是一位顶级高级时装工艺与配饰设计总监。请仔细分析上传的服装原图，识别其品类、轮廓与面料质感。
+【核心铁律】：本工具只做“元素增设与细节装点”，绝对不改变版型、长短或裁剪轮廓！
+请以 JSON 格式输出：
+1. category: 服装品类名称（如：羊绒双排扣大衣、水洗落肩牛仔夹克等）
+2. fabric: 面料材质特征（如：粗花呢、重磅牛津纺、醋酸缎面等）
+3. suggestions: 严格基于该面料与风格，为这件衣服增设的6条专属【工艺/配饰/装饰元素】建议（每条12字以内，非常考究具体，绝不涉及修改衣服版型或剪裁）。${excludePrompt}`;
+            const payload = {
+                contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: b64Image } }] }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            category: { type: "STRING" },
+                            fabric: { type: "STRING" },
+                            suggestions: {
+                                type: "ARRAY",
+                                items: { type: "STRING" }
+                            }
+                        },
+                        required: ["category", "fabric", "suggestions"]
+                    }
+                }
+            };
+            const res = await callGemini('gemini-3-flash-preview', payload, 2);
+            const jsonStr = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+            let category = fallbackCategory;
+            let fabric = fallbackFabric;
+            let suggestions = fallbackSuggestions;
+            if (jsonStr) {
+                try {
+                    const parsed = JSON.parse(jsonStr);
+                    if (parsed.category)
+                        category = parsed.category;
+                    if (parsed.fabric)
+                        fabric = parsed.fabric;
+                    if (parsed.suggestions && parsed.suggestions.length > 0)
+                        suggestions = parsed.suggestions;
+                }
+                catch (e) {
+                    console.warn("JSON解析失败", e);
+                }
+            }
+            setUsedSuggestions(prev => {
+                const nextSet = new Set(prev);
+                suggestions.forEach(s => nextSet.add(s));
+                return nextSet;
+            });
+            setVersions(prev => prev.map(v => (isUpdateVersion ? v.version === prev.length - 1 : v.version === 0) ? {
+                ...v,
+                analysis: {
+                    category,
+                    fabric,
+                    modification: v.analysis?.modification || "服装 DNA 解析完成"
+                }
+            } : v));
+            setMessages(prev => prev.map(m => m.id === messageId ? {
+                ...m,
+                suggestions,
+                isLoadingSuggestions: false,
+                text: isUpdateVersion
+                    ? `${m.text.split('\n\n💡')[0]}\n\n💡 **基于当前增设元素效果，为您推荐进一步点缀的工艺灵感**：`
+                    : `✅ 已锁定服装原图！解析为【${category}】（面料：${fabric}）。\n在【保持原衣版型严格不变】的前提下，为您推荐以下高契合度的工艺与配饰点缀方案：`
+            } : m));
+        }
+        catch (e) {
+            setUsedSuggestions(prev => {
+                const nextSet = new Set(prev);
+                fallbackSuggestions.forEach(s => nextSet.add(s));
+                return nextSet;
+            });
+            setMessages(prev => prev.map(m => m.id === messageId ? {
+                ...m,
+                suggestions: fallbackSuggestions,
+                isLoadingSuggestions: false,
+                text: isUpdateVersion
+                    ? `${m.text.split('\n\n💡')[0]}\n\n💡 **基于当前增设元素效果，为您推荐进一步点缀的工艺灵感**：`
+                    : `✅ 已锁定服装原图！在【保持原衣版型不变】的前提下，为您推荐以下专属细节增设方案：`
+            } : m));
+        }
+    };
+    const handleRefreshSuggestions = async (messageId) => {
+        if (refreshingMsgId || isGenerating)
+            return;
+        // 寻找该条消息对应的具体图像版本（若无则默认为 V0 原图）
+        const targetMsg = messages.find(m => m.id === messageId);
+        const versionIdx = targetMsg?.versionRef ?? 0;
+        let targetImg = versions[versionIdx]?.b64 || originalImage?.b64;
+        if (!targetImg)
+            return;
+        setRefreshingMsgId(messageId);
+        const excludeArray = Array.from(usedSuggestions);
+        await analyzeGarmentAndGenerateSuggestions(targetImg, messageId, (versionIdx > 0), excludeArray);
+        setRefreshingMsgId(null);
+    };
+    // 点击“重置回归源图”时：切回 V0、在对话中发送新提示、重新对原图分析并生成未重复的新灵感
+    const handleResetToOriginal = async () => {
+        if (!originalImage || isGenerating)
+            return;
+        setActiveVersionIndex(0);
+        setAnchorMode('original');
+        const agentMsgId = `msg_reset_v0_${Date.now()}`;
+        setMessages(prev => [
+            ...prev,
+            {
+                id: agentMsgId,
+                role: 'agent',
+                text: '🎯 **已恢复至纯净原版底稿 (V0)**\n已清空所有附加元素。正在为您根据原版型重新精选点缀灵感...',
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                suggestions: [],
+                isLoadingSuggestions: true,
+                versionRef: 0
+            }
+        ]);
+        const excludeArray = Array.from(usedSuggestions);
+        await analyzeGarmentAndGenerateSuggestions(originalImage.b64, agentMsgId, false, excludeArray);
+        setAnchorMode('current');
+    };
+    const handleFileUpload = async (file) => {
+        if (!file || !file.type.startsWith('image/'))
+            return;
+        try {
+            const resizedDataUrl = await resizeImage(file);
+            const b64Data = resizedDataUrl.split(',')[1];
+            const newOrig = { b64: b64Data, preview: resizedDataUrl };
+            setOriginalImage(newOrig);
+            const v0 = {
+                version: 0,
+                title: "原版服装 (Base)",
+                preview: resizedDataUrl,
+                b64: b64Data,
+                prompt: "原始服装（未增设元素）",
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                analysis: {
+                    category: "深度解析中...",
+                    fabric: "材质识别中...",
+                    modification: "原始版型基底"
+                }
+            };
+            setVersions([v0]);
+            setActiveVersionIndex(0);
+            const agentMsgId = `msg_init_${Date.now()}`;
+            setMessages(prev => [
+                ...prev,
+                {
+                    id: agentMsgId,
+                    role: 'agent',
+                    text: '🔍 正在分析这件服装的面料质感与版型特征，为您构思不改版型的精致点缀元素...',
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    suggestions: [],
+                    isLoadingSuggestions: true,
+                    versionRef: 0
+                }
+            ]);
+            analyzeGarmentAndGenerateSuggestions(b64Data, agentMsgId, false);
+        }
+        catch (err) {
+            console.error("图片读取错误:", err);
+        }
+    };
+    const handleSendMessage = async (customPrompt, overrideVersionIndex = null) => {
+        const promptToUse = customPrompt || inputText;
+        if (!promptToUse.trim() || isGenerating)
+            return;
+        if (!originalImage || versions.length === 0) {
+            alert("请先上传一张服装图片！");
+            return;
+        }
+        const targetIndex = (overrideVersionIndex !== null && overrideVersionIndex >= 0 && overrideVersionIndex < versions.length)
+            ? overrideVersionIndex
+            : activeVersionIndex;
+        const baseVersionObj = versions[targetIndex] || versions[0];
+        setActiveVersionIndex(targetIndex);
+        const userMsgId = `user_${Date.now()}`;
+        const newMsg = {
+            id: userMsgId,
+            role: 'user',
+            text: targetIndex !== activeVersionIndex
+                ? `[在 V${baseVersionObj.version} 基础上点缀] ${promptToUse}`
+                : promptToUse,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        setMessages(prev => [...prev, newMsg]);
+        setInputText('');
+        setIsGenerating(true);
+        setAgentStatus(`Agent 正在将点缀元素融合至 V${baseVersionObj.version}...`);
+        const ctrl = new AbortController();
+        abortControllerRef.current = ctrl;
+        try {
+            let baseImgB64 = baseVersionObj.b64;
+            const fullPrompt = `You are an elite haute-couture fashion embellishment master and hardware jewelry designer.
+Your task is to ADD A TASTEFUL DECORATIVE ELEMENT to the provided garment image (Version ${baseVersionObj.version}) WITHOUT ALTERING ITS SILHOUETTE.
+
+SPECIFIC ELEMENT TO ADD:
+"${promptToUse}"
+
+STRICT SILHOUETTE PRESERVATION & EMBELLISHMENT RULES:
+1. ZERO SILHOUETTE CHANGE: You MUST keep the garment's exact tailoring cut, overall silhouette, length, waistline, shoulder structure, and sleeve shape 100% UNCHANGED. Do NOT transform it into a different type of dress or coat.
+2. SEAMLESS EMBELLISHMENT: Seamlessly integrate the requested decorative element (e.g. customized buttons, refined trims, embroidery accents, hardware pieces, piping, piping cords, badge, brooches, or stitching accents) into the existing design.
+3. HARMONIOUS MATERIAL INTEGRATION: The added element must naturally conform to the garment's lighting, fold shadows, and fabric perspective.
+4. Render in hyper-realistic commercial studio lookbook photography quality.`;
+            const payload = {
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { text: fullPrompt },
+                            { inlineData: { mimeType: 'image/png', data: baseImgB64 } }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    responseModalities: ['TEXT', 'IMAGE']
+                }
+            };
+            const res = await callGemini('gemini-3.1-flash-image', payload, 5, ctrl.signal);
+            const parts = res.candidates?.[0]?.content?.parts || [];
+            let agentReplyText = "";
+            let newB64Data = null;
+            parts.forEach(p => {
+                if (p.text)
+                    agentReplyText += p.text;
+                if (p.inlineData)
+                    newB64Data = p.inlineData.data;
+            });
+            if (!newB64Data) {
+                throw new Error("模型未能生成新图像，请尝试更清晰的元素描述");
+            }
+            const newPreview = `data:image/png;base64,${newB64Data}`;
+            let newVerNum = versions.length;
+            setVersions(prev => {
+                newVerNum = prev.length;
+                const newVersionObj = {
+                    version: newVerNum,
+                    title: `v${newVerNum} - ${promptToUse.slice(0, 8)}${promptToUse.length > 8 ? '...' : ''}`,
+                    preview: newPreview,
+                    b64: newB64Data,
+                    prompt: promptToUse,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    analysis: {
+                        category: baseVersionObj.analysis?.category || "成衣定制",
+                        fabric: baseVersionObj.analysis?.fabric || "基底面料",
+                        modification: promptToUse
+                    }
+                };
+                return [...prev, newVersionObj];
+            });
+            setActiveVersionIndex(newVerNum);
+            const agentReplyMsgId = `agent_${Date.now()}`;
+            setMessages(prev => [
+                ...prev,
+                {
+                    id: agentReplyMsgId,
+                    role: 'agent',
+                    text: agentReplyText.trim() || `已成功在保持原版型的前提下添加【${promptToUse}】！当前画板已更新为 Version ${newVerNum}。`,
+                    preview: newPreview,
+                    isLoadingSuggestions: true,
+                    versionRef: newVerNum,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    suggestions: []
+                }
+            ]);
+            analyzeGarmentAndGenerateSuggestions(newB64Data, agentReplyMsgId, true, Array.from(usedSuggestions));
+        }
+        catch (err) {
+            if (err.message !== 'AbortError') {
+                setMessages(prev => [
+                    ...prev,
+                    {
+                        id: `err_${Date.now()}`,
+                        role: 'agent',
+                        text: `⚠️ 元素添加遇到小状况: ${err.message || '网络连接超时'}。请重试。`,
+                        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    }
+                ]);
+            }
+        }
+        finally {
+            setIsGenerating(false);
+            setAgentStatus('');
+            abortControllerRef.current = null;
+        }
+    };
+    const handleStop = () => {
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+        }
+        setIsGenerating(false);
+        setAgentStatus('');
+    };
+    // 核心逻辑：点击下载时，将当前图作为参考图发送给 AI 重新生成细节丰富的图，AI 返回新图后再触发下载
+    const handleDownloadHD = async (verObj) => {
+        if (!verObj || isHDDownloading)
+            return;
+        setIsHDDownloading(true);
+        try {
+            const prompt = `Re-render this garment image in ultra-high definition with maximum macro clarity.
+1. Strictly preserve the original clothing silhouette, tailoring cut, colors, and all added decorative elements.
+2. Render hyper-detailed fabric weaves, crisp needlework around added embellishments, ultra-sharp metallic reflections on buttons and hardware, and clean defined edges.
+3. Output a pristine, photorealistic commercial lookbook image.`;
+            const payload = {
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { text: prompt },
+                            { inlineData: { mimeType: 'image/png', data: verObj.b64 } }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    responseModalities: ['TEXT', 'IMAGE']
+                }
+            };
+            const res = await callGemini('gemini-3.1-flash-image', payload, 3);
+            const parts = res.candidates?.[0]?.content?.parts || [];
+            let newB64 = null;
+            parts.forEach(p => {
+                if (p.inlineData?.data) {
+                    newB64 = p.inlineData.data;
+                }
+            });
+            const finalB64 = newB64 || verObj.b64;
+            const downloadUrl = `data:image/png;base64,${finalB64}`;
+            if (newB64) {
+                setVersions(prev => prev.map(v => v.version === verObj.version ? {
+                    ...v,
+                    b64: newB64,
+                    preview: downloadUrl
+                } : v));
+            }
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = `Agent_V${verObj.version}_高保真细节版.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+        catch (err) {
+            console.warn("重绘下载遇到状况，降级为您直接下载当前原图:", err);
+            const fallbackUrl = verObj.preview?.startsWith('data:') ? verObj.preview : `data:image/png;base64,${verObj.b64}`;
+            const a = document.createElement('a');
+            a.href = fallbackUrl;
+            a.download = `Agent_V${verObj.version}_原图.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+        finally {
+            setIsHDDownloading(false);
+        }
+    };
+    return {
+        get messages() {
+            return messages;
+        },
+        get setMessages() {
+            return setMessages;
+        },
+        get inputText() {
+            return inputText;
+        },
+        get setInputText() {
+            return setInputText;
+        },
+        get isGenerating() {
+            return isGenerating;
+        },
+        get setIsGenerating() {
+            return setIsGenerating;
+        },
+        get agentStatus() {
+            return agentStatus;
+        },
+        get setAgentStatus() {
+            return setAgentStatus;
+        },
+        get originalImage() {
+            return originalImage;
+        },
+        get setOriginalImage() {
+            return setOriginalImage;
+        },
+        get versions() {
+            return versions;
+        },
+        get setVersions() {
+            return setVersions;
+        },
+        get activeVersionIndex() {
+            return activeVersionIndex;
+        },
+        get setActiveVersionIndex() {
+            return setActiveVersionIndex;
+        },
+        get anchorMode() {
+            return anchorMode;
+        },
+        get setAnchorMode() {
+            return setAnchorMode;
+        },
+        get viewMode() {
+            return viewMode;
+        },
+        get setViewMode() {
+            return setViewMode;
+        },
+        get comparePosition() {
+            return comparePosition;
+        },
+        get setComparePosition() {
+            return setComparePosition;
+        },
+        get compareSubMode() {
+            return compareSubMode;
+        },
+        get setCompareSubMode() {
+            return setCompareSubMode;
+        },
+        get isFullscreen() {
+            return isFullscreen;
+        },
+        get setIsFullscreen() {
+            return setIsFullscreen;
+        },
+        get isDragging() {
+            return isDragging;
+        },
+        get setIsDragging() {
+            return setIsDragging;
+        },
+        get isHDDownloading() {
+            return isHDDownloading;
+        },
+        get setIsHDDownloading() {
+            return setIsHDDownloading;
+        },
+        get hdLoadingMsg() {
+            return hdLoadingMsg;
+        },
+        get setHdLoadingMsg() {
+            return setHdLoadingMsg;
+        },
+        get showHistoryModal() {
+            return showHistoryModal;
+        },
+        get setShowHistoryModal() {
+            return setShowHistoryModal;
+        },
+        get usedSuggestions() {
+            return usedSuggestions;
+        },
+        get setUsedSuggestions() {
+            return setUsedSuggestions;
+        },
+        get refreshingMsgId() {
+            return refreshingMsgId;
+        },
+        get setRefreshingMsgId() {
+            return setRefreshingMsgId;
+        },
+        get chatEndRef() {
+            return chatEndRef;
+        },
+        get abortControllerRef() {
+            return abortControllerRef;
+        },
+        get activeVersion() {
+            return activeVersion;
+        },
+        get compareTargetVersion() {
+            return compareTargetVersion;
+        },
+        get callGemini() {
+            return callGemini;
+        },
+        get analyzeGarmentAndGenerateSuggestions() {
+            return analyzeGarmentAndGenerateSuggestions;
+        },
+        get handleRefreshSuggestions() {
+            return handleRefreshSuggestions;
+        },
+        get handleResetToOriginal() {
+            return handleResetToOriginal;
+        },
+        get handleFileUpload() {
+            return handleFileUpload;
+        },
+        get handleSendMessage() {
+            return handleSendMessage;
+        },
+        get handleStop() {
+            return handleStop;
+        },
+        get handleDownloadHD() {
+            return handleDownloadHD;
+        }
+    };
+}
+const atelierStyles = `
+.zj-atelier{--paper:#faf9f6;--canvas:#f1efe9;--ink:#302c28;--muted:#928b80;--line:#e5e0d7;--accent:#86674c;--serif:"Iowan Old Style","Songti SC","STSong",serif;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:13px;background:var(--paper);height:100dvh;display:flex;flex-direction:column;overflow:hidden;text-align:left}.zj-atelier *{box-sizing:border-box}.zj-atelier button,.zj-atelier textarea{font:inherit}.zj-atelier button{cursor:pointer;color:inherit;border:0;background:none}.zj-atelier button:disabled{cursor:not-allowed;opacity:.35}.zj-atelier button:not(:disabled):hover{filter:brightness(.94)}.zj-atelier button:focus-visible,.zj-atelier a:focus-visible,.zj-atelier input:focus-visible{outline:2px solid #967559;outline-offset:4px}.zj-atelier p,.zj-atelier h1,.zj-atelier h2,.zj-atelier h3,.zj-atelier figure{margin:0}.zj-atelier svg{flex-shrink:0}.status-dot{display:inline-block;width:5px;height:5px;background:#858c73;border-radius:50%;margin-right:8px;vertical-align:middle}.quiet-button{display:inline-flex;gap:7px;align-items:center;font-size:11px!important;color:#7b7166!important;padding:8px 0}.atelier-workspace{display:grid;grid-template-columns:370px minmax(0,1fr);min-height:0;flex:1}.design-panel{border-right:1px solid var(--line);min-height:0;display:flex;flex-direction:column;background:#fcfbf8}.eyebrow{font-size:9px;font-weight:500;letter-spacing:2px;color:#958775}.source-section{padding:0 28px 24px;border-bottom:1px solid var(--line)}.section-label{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.5px}.section-label b{font-size:10px;font-weight:400;color:#a39685;margin-right:9px;font-family:Georgia,serif}.lock-label{font-size:9px;color:#968875}.upload-card{margin-top:15px;padding:22px 12px;width:100%;border:1px dashed #cfc5b6!important;display:flex;align-items:center;flex-direction:column;gap:10px;background:#f7f5f0!important;border-radius:3px}.upload-card.dragging{background:#e9e2d4!important;border-color:#80694e!important}.upload-icon{color:#8d7962;margin-bottom:3px}.upload-card strong{font-size:12px;font-weight:400;letter-spacing:1px}.upload-card strong span{padding-left:10px;color:#8b7660}.upload-card small{font-size:9px;color:#a09689}.source-card{display:flex;align-items:center;gap:12px;margin-top:15px;padding:10px;border:1px solid var(--line);border-radius:3px}.source-card img{width:45px;height:58px;object-fit:contain;background:#eeebe5}.source-card>div{flex:1;min-width:0}.source-card strong{font-size:12px;font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.source-card p{color:var(--muted);font-size:10px;margin-top:7px}.conversation-heading{padding:22px 28px 12px;color:#80705c}.conversation{flex:1;min-height:80px;overflow-y:auto;padding:6px 28px 20px;scrollbar-width:thin;scrollbar-color:#d5cec2 transparent}.message{font-size:11px;line-height:1.95;margin:12px 0 22px}.message-byline{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#8d8172;margin-bottom:9px}.message-byline>span{display:flex;align-items:center;gap:7px}.message-byline time{font-size:8px;color:#b0a79a;font-variant-numeric:tabular-nums}.mini-mark{font-family:var(--serif);background:#e8e0d4;color:#806b52;padding:0 5px;font-size:12px;line-height:20px}.message p{white-space:pre-wrap;color:#81796e}.message.user{background:#ece7df;padding:12px;border-radius:3px}.message.user p{color:#504439}.message-image{display:block;width:100%;padding:0!important;margin-top:10px;position:relative;background:#efece6!important}.message-image img{max-height:170px;width:100%;object-fit:contain;display:block}.message-image>span{display:block;padding:5px;font-size:10px}.suggestions{margin-top:16px}.suggestions-heading{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#947d62;margin-bottom:8px}.suggestions-heading button{display:flex;gap:4px;align-items:center;font-size:10px}.suggestions>button{display:flex;align-items:center;gap:8px;padding:10px 8px;width:100%;border-top:1px solid var(--line);font-size:10px;text-align:left;line-height:1.6}.suggestions>button>span:first-child{font:10px Georgia;color:#af9e88}.suggestions>button>span:last-child{margin-left:auto;color:#a08c72}.composer{border-top:1px solid var(--line);padding:16px 22px 12px;background:#fcfbf8}.composer form{border:1px solid #dcd5c9;border-radius:4px;padding:12px;background:#f8f6f1}.composer form:focus-within{border-color:#a38b6e}.composer textarea{border:0;background:none;display:block;width:100%;resize:none;outline:none;font-size:11px;line-height:1.9;color:#5b5145}.composer textarea::placeholder{color:#aaa093}.composer-bottom{display:flex;align-items:center;justify-content:space-between}.composer-bottom>span{font-size:8px;color:#a79d8e}.send-button{width:29px;height:29px;display:grid;place-items:center;border-radius:3px;background:#77624d!important;color:white!important}.preserve-note{font-size:9px;color:#a19685;text-align:center;letter-spacing:1px;margin-top:12px}.anchor-controls{display:flex;align-items:center;gap:5px;font-size:9px;margin-bottom:10px;color:#a0917c}.anchor-controls>span{margin-right:auto}.anchor-controls button{padding:6px;font-size:9px;border-radius:2px}.anchor-controls .selected{background:#eae4da}.canvas-panel{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--canvas)}.canvas-toolbar{height:73px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 30px;flex-shrink:0;background:#f8f7f3}.canvas-title{display:flex;align-items:center;gap:14px}.canvas-title>span:last-child{font-size:11px;color:#918675}.toolbar-actions{display:flex;align-items:center;gap:15px}.segmented{display:flex;align-items:center;gap:3px;background:#ebe8e1;border:1px solid #e6e1d8;border-radius:4px;padding:3px}.segmented button{font-size:10px;padding:6px 13px;border-radius:2px;display:flex;align-items:center;gap:5px;color:#9a9184}.segmented .selected{background:#fcfbf8;color:#574c40;box-shadow:0 1px 3px #48351e0a}.toolbar-divider{height:18px;width:1px;background:var(--line)}.icon-button{height:30px;width:30px;display:inline-grid;place-items:center;color:#8b7f6d!important}.export-button{display:flex;align-items:center;gap:7px;border:1px solid #b5a995!important;padding:8px 12px;border-radius:3px;font-size:10px!important;color:#6f5f4c!important}.canvas-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:26px;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#f9f7f2 0%,#eeebe4 85%)}.canvas-corner{position:absolute;width:20px;height:20px;border-color:#cec5b6;border-style:solid;pointer-events:none}.top-left{left:28px;top:24px;border-width:1px 0 0 1px}.bottom-right{right:28px;bottom:24px;border-width:0 1px 1px 0}.empty-state{text-align:center;max-width:600px;width:100%;padding:16px}.garment-study{width:330px;height:250px;position:relative;margin:19px auto 13px}.garment-study svg{height:100%;width:100%;filter:drop-shadow(0 14px 15px #59432a14)}.study-label{position:absolute;top:5px;left:17px;font-size:7px;letter-spacing:1.4px;color:#ad9f8a}.fabric-tag,.detail-tag{position:absolute;font-size:9px;letter-spacing:1px;color:#8b775e;right:-25px;top:69px;text-align:left}.detail-tag{left:-23px;right:auto;top:157px}.garment-study i{display:block;font:italic 9px Georgia;color:#b3a48f;letter-spacing:0;margin-top:4px}.empty-state h2{font:400 31px/1.6 var(--serif);letter-spacing:3px;margin-bottom:12px}.empty-state>p{font-size:11px;line-height:2;color:#a09585;letter-spacing:1px}.primary-button{background:#77604a!important;color:#fffaf2!important;display:inline-flex;justify-content:center;align-items:center;gap:12px;padding:13px 20px!important;border-radius:3px;font-size:11px!important;letter-spacing:.7px}.empty-state .primary-button{margin-top:23px}.primary-button>span{margin-left:15px;color:#e2d2be}.craft-tags{display:flex;gap:14px;justify-content:center;margin-top:22px;font-size:9px;color:#a69984;letter-spacing:1px}.craft-tags i{font-style:normal;color:#bbaf9b}.timeline{height:104px;flex-shrink:0;border-top:1px solid var(--line);background:#faf9f6;display:flex;align-items:center;gap:28px;padding:12px 30px}.timeline-heading{flex-shrink:0;font-size:11px;letter-spacing:1px}.timeline-heading small{display:block;font-size:7px;letter-spacing:1.5px;color:#aea18f;margin-top:7px}.timeline-empty{flex:1;display:flex;align-items:center;gap:12px;font-size:10px;color:#b2a796;min-width:0}.timeline-dot{width:7px;height:7px;border:1px solid #b7aa96;border-radius:50%;position:relative;margin-right:13px}.timeline-dot:after{content:'';position:absolute;width:20px;height:1px;left:10px;top:2px;background:#e1dace}.journey-end{margin-left:auto;font-size:9px}.single-view{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:25px 15px 0}.main-garment{width:100%;flex:1;min-height:0;object-fit:contain}.image-label{position:absolute;left:0;top:0;font:11px Georgia;color:#87745b}.image-label span{margin-left:10px;font:10px sans-serif;color:#a29683}.expand-button{position:absolute;right:0;top:0}.image-analysis{display:flex;align-items:center;gap:15px;margin-top:15px;font-size:10px;color:#8b7d69}.image-analysis i{color:#c7bdaa}.image-prompt{font-size:9px;color:#ac9e87;margin-top:8px!important;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.version-list{overflow-x:auto;display:flex;gap:10px;flex:1;min-width:0;padding:3px}.version-card{display:flex;align-items:center;gap:10px;padding:7px!important;border:1px solid var(--line)!important;min-width:165px;max-width:210px;border-radius:3px;text-align:left}.version-card.selected{border-color:#9e876b!important;background:#eee9df!important}.version-card img{width:37px;height:47px;object-fit:contain}.version-card>span{min-width:0}.version-card strong{font:12px Georgia;display:block}.version-card strong small{font:9px sans-serif;margin-left:5px;color:#91816c}.version-card>span>span{font-size:9px;max-width:130px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:7px;color:#9d8f7c}.compare-tools{display:flex;align-items:center;justify-content:space-between;padding:10px 30px;font-size:10px;color:#91816c;border-bottom:1px solid var(--line)}.comparison{user-select:none;-webkit-user-select:none;cursor:ew-resize;position:relative;width:100%;height:100%;max-width:1000px;touch-action:none;background:#fdfcf9}.comparison img{pointer-events:none;user-select:none;-webkit-user-drag:none;width:100%;height:100%;object-fit:contain;position:absolute;inset:0;padding:15px}.comparison-before{position:absolute;inset:0;background:#fdfcf9;pointer-events:none}.compare-label{position:absolute;top:12px;font-size:10px;background:#ece5d9dd;padding:6px 10px;border-radius:2px;pointer-events:none}.compare-label.left{left:12px}.compare-label.right{right:12px}.compare-line{position:absolute;top:0;bottom:0;width:1px;background:#967b59;pointer-events:none}.compare-line>span{position:absolute;top:50%;transform:translate(-50%,-50%);width:32px;height:32px;border-radius:50%;background:#fffaf2;border:1px solid #bba384;display:grid;place-items:center;color:#8e7454}.compare-range{position:absolute;bottom:14px;left:20%;width:60%;accent-color:#876c4f}.side-by-side{display:grid;grid-template-columns:1fr 1fr;gap:15px;width:100%;height:100%}.side-by-side figure{display:flex;flex-direction:column;background:#fbfaf7;min-height:0;padding:12px}.side-by-side img{width:100%;height:100%;min-height:0;object-fit:contain}.side-by-side figcaption{text-align:center;font-size:11px;color:#9d8a6e;padding:10px;flex-shrink:0}.atelier-overlay{position:fixed;inset:0;z-index:100;background:#29241ed9;backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:30px}.fullscreen-content{max-width:95vw;max-height:90dvh;display:flex;flex-direction:column;align-items:center;gap:15px}.fullscreen-content img{max-width:100%;max-height:78dvh;object-fit:contain}.history-modal{background:var(--paper);max-width:1000px;width:100%;max-height:85dvh;display:flex;flex-direction:column;border-radius:5px;overflow:hidden}.history-header{padding:25px 30px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.history-header h2{font:22px var(--serif);margin-top:10px}.history-header small{font:10px sans-serif;color:#a28e74;margin-left:10px}.history-grid{overflow:auto;padding:25px 30px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:25px}.history-image{width:100%;height:220px;background:#eeeae2!important;position:relative;padding:10px!important}.history-image img{height:100%;width:100%;object-fit:contain}.history-image span{position:absolute;left:10px;top:10px;font:12px Georgia;background:#fff8ed;padding:4px}.history-grid h3{font-size:12px;font-weight:400;margin-top:12px}.history-grid p{font-size:10px;color:#aa9a84;margin-top:7px;line-height:1.8}.history-grid article>div{display:flex;justify-content:space-between;margin-top:7px}.history-grid .quiet-button{font-size:9px!important}.download-overlay{flex-direction:column;color:#f4ecdd;gap:20px;text-align:center}.download-overlay h2{font:28px var(--serif)}.download-overlay p{color:#c6b69d;font-size:12px}.spinner{width:14px;height:14px;border:1px solid #c7b99f;border-top-color:#7e6343;border-radius:50%;display:inline-block;animation:zj-spin 1s linear infinite;flex-shrink:0}.download-overlay .spinner{width:38px;height:38px;border-width:2px}.loading-note{display:flex;align-items:center;gap:10px;font-size:10px;color:#9c8464;margin-top:12px;line-height:1.8}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@keyframes zj-spin{to{transform:rotate(360deg)}}
+@media(min-width:1600px){.atelier-workspace{grid-template-columns:410px minmax(0,1fr)}.garment-study{height:290px;width:370px}.empty-state h2{font-size:35px}.source-section,.panel-intro,.conversation{padding-left:34px;padding-right:34px}}
+@media(max-height:850px) and (min-width:901px){.upload-card{padding:16px 10px;gap:8px}.source-section{padding-bottom:20px}.canvas-toolbar{height:62px}.garment-study{height:200px;margin:14px auto 8px}.fabric-tag{top:54px;right:0}.detail-tag{top:126px;left:2px}.empty-state h2{font-size:28px}.empty-state .primary-button{margin-top:18px}.craft-tags{margin-top:17px}.timeline{height:90px}}
+@media(max-width:1100px){.atelier-workspace{grid-template-columns:330px minmax(0,1fr)}.canvas-toolbar{padding:0 20px}.canvas-title>span:last-child{display:none}.toolbar-actions{gap:8px}.panel-intro,.source-section,.conversation{padding-left:22px;padding-right:22px}.journey-end{display:none}.timeline{padding-left:20px;padding-right:20px;gap:20px}.empty-state h2{font-size:26px;letter-spacing:1px}}
+@media(max-width:760px){.zj-atelier{height:auto;min-height:100dvh;overflow:visible}.atelier-workspace{display:flex;flex-direction:column}.design-panel{border-right:0;order:2}.source-section{padding-top:22px}.conversation{max-height:400px;min-height:140px}.canvas-panel{order:1;min-height:630px}.canvas-toolbar{height:63px;padding:0 16px}.canvas-title .eyebrow{font-size:8px;letter-spacing:1px}.toolbar-actions{gap:6px}.segmented button{padding:6px 9px}.export-button{font-size:9px!important;padding:7px!important}.toolbar-divider{display:none}.canvas-stage{height:445px;min-height:445px;padding:20px}.empty-state{padding:10px}.garment-study{width:280px;height:190px;margin:13px auto 8px}.fabric-tag{right:-5px;top:53px}.detail-tag{left:-5px;top:122px}.empty-state h2{font-size:25px}.empty-state>p{font-size:10px}.craft-tags{font-size:8px;gap:10px;margin-top:17px}.empty-state .primary-button{margin-top:18px}.timeline{height:84px;padding:12px 17px;gap:15px}.timeline-empty{font-size:9px;line-height:1.8}.timeline-heading{font-size:10px}.timeline-heading small{font-size:6px}.source-section,.conversation-heading,.conversation{padding-left:22px;padding-right:22px}.composer{padding-bottom:20px}.main-garment{height:320px;max-height:350px}.history-grid{grid-template-columns:1fr 1fr;padding:18px;gap:16px}.history-header{padding:20px}.history-header h2{font-size:18px}.history-header small{display:block;margin:8px 0 0}.history-image{height:170px}.history-grid article>div{flex-direction:column}.atelier-overlay{padding:15px}.download-overlay h2{font-size:23px}}
+@media(max-width:430px){.export-button span{display:none}.canvas-toolbar .segmented button{white-space:nowrap}.empty-state h2{font-size:21px;letter-spacing:.5px}.empty-state>p{letter-spacing:.3px}}
+.source-section{padding-top:25px}.conversation-heading{padding-top:12px;padding-bottom:8px}.conversation-heading .quiet-button{font-size:10px!important}.canvas-title>span:last-child{display:inline;font-size:12px;color:#726653}.atelier-workspace{grid-template-columns:360px minmax(0,1fr)}.source-card{flex-wrap:wrap}.replace-hint{flex-basis:100%;font-size:9px;color:#a09585;padding-left:57px}.drop-overlay{position:absolute;inset:15px;z-index:20;border:1px dashed #9d8060;border-radius:5px;background:#f8f4ecf2;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;color:#806448;pointer-events:none}.drop-overlay strong{font-size:18px;font-weight:400;letter-spacing:1px}.drop-overlay span{font-size:10px;color:#a18b70}.is-file-dragging .upload-card,.is-file-dragging .source-card{border-color:#96724e!important;background:#eee5d7!important}.timeline{height:88px}.timeline-heading{color:#8b7a62}.garment-study{margin-top:0}.empty-state h2{font-size:28px}.empty-state>p{font-size:11px}.empty-state .craft-tags{margin-top:20px}
+@media(min-width:1600px){.atelier-workspace{grid-template-columns:390px minmax(0,1fr)}}
+@media(max-width:1100px){.atelier-workspace{grid-template-columns:330px minmax(0,1fr)}}
+@media(max-width:760px){.atelier-workspace{display:flex;flex-direction:column}.design-panel{display:contents}.source-section{order:0;padding:20px 22px 18px;background:#fcfbf8}.upload-card{padding:16px 12px;margin-top:12px;gap:7px}.canvas-panel{order:1;min-height:540px}.canvas-stage{min-height:390px;height:390px}.canvas-toolbar{height:57px}.conversation-heading{order:2;background:#fcfbf8;padding-top:15px}.conversation{order:3;flex:none;max-height:380px;min-height:120px;background:#fcfbf8}.composer{order:4}.timeline{height:78px}.empty-state h2{font-size:24px}.source-card{margin-top:12px}.replace-hint{padding-left:57px}}
+.analysis-status{position:absolute;top:20px;left:50%;transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:8px;max-width:calc(100% - 50px);padding:8px 12px;background:#fcfaf4ed;border:1px solid #e0d5c4;border-radius:20px;color:#927a5e;font-size:10px;line-height:1.6;pointer-events:none;box-shadow:0 2px 8px #5d473008}.analysis-status .spinner{width:11px;height:11px}.analysis-status>span:last-child{white-space:nowrap}@media(max-width:430px){.analysis-status{top:14px;font-size:9px;padding:7px 10px}}
+@media(prefers-reduced-motion:reduce){.zj-atelier *{animation:none!important;scroll-behavior:auto!important}}
+`;
+
+;globalThis.__original={get SparklesIcon(){return SparklesIcon},get SendIcon(){return SendIcon},get UploadIcon(){return UploadIcon},get BotIcon(){return BotIcon},get UserIcon(){return UserIcon},get CompareIcon(){return CompareIcon},get DownloadIcon(){return DownloadIcon},get MaximizeIcon(){return MaximizeIcon},get HistoryIcon(){return HistoryIcon},get RefreshIcon(){return RefreshIcon},get WandIcon(){return WandIcon},get ShirtIcon(){return ShirtIcon},get XIcon(){return XIcon},get TagIcon(){return TagIcon},get LayersIcon(){return LayersIcon},get resizeImage(){return resizeImage},get upscaleCanvasHD(){return upscaleCanvasHD},get App(){return App},get atelierStyles(){return atelierStyles},createApp:()=>App()};

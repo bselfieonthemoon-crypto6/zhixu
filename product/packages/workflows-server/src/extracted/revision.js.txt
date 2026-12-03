@@ -1,0 +1,889 @@
+// --- 零外部依赖：纯手工高品质 SVG 矢量图标库 ---
+const Sparkles = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z" }),
+    React.createElement("path", { d: "m5 3 1 2.5L8.5 6 6 7 5 9.5 4 7 1.5 6 4 5.5Z" }),
+    React.createElement("path", { d: "m19 17 1 2.5 2.5.5-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z" })));
+const UploadCloud = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }),
+    React.createElement("path", { d: "M12 12v9" }),
+    React.createElement("path", { d: "m16 16-4-4-4 4" })));
+const Scissors = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("circle", { cx: "6", cy: "6", r: "3" }),
+    React.createElement("circle", { cx: "6", cy: "18", r: "3" }),
+    React.createElement("line", { x1: "9.8", y1: "8.2", x2: "21", y2: "19.4" }),
+    React.createElement("line", { x1: "14.8", y1: "11.8", x2: "21", y2: "5.6" })));
+const Download = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+    React.createElement("polyline", { points: "7 10 12 15 17 10" }),
+    React.createElement("line", { x1: "12", y1: "15", x2: "12", y2: "3" })));
+const Maximize2 = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("polyline", { points: "15 3 21 3 21 9" }),
+    React.createElement("polyline", { points: "9 21 3 21 3 15" }),
+    React.createElement("line", { x1: "21", y1: "3", x2: "14", y2: "10" }),
+    React.createElement("line", { x1: "3", y1: "21", x2: "10", y2: "14" })));
+const Palette = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 14.7255 3.09032 17.1962 4.85857 19C5.32611 19.4754 5.4851 20.1581 5.25883 20.7615C5.0744 21.2533 4.60613 21.5794 4.08113 21.5794H4C3.44772 21.5794 3 22.0271 3 22.5794C3 23.1317 3.44772 23.5794 4 23.5794H4.08113C5.55629 23.5794 6.94276 22.9556 7.91572 21.8742C8.36906 21.3696 9.0436 21.0794 9.71537 21.0794H12Z" }),
+    React.createElement("circle", { cx: "7.5", cy: "10.5", r: "1.5", fill: "currentColor" }),
+    React.createElement("circle", { cx: "11.5", cy: "7.5", r: "1.5", fill: "currentColor" }),
+    React.createElement("circle", { cx: "16.5", cy: "9.5", r: "1.5", fill: "currentColor" })));
+const Layers = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("polygon", { points: "12 2 2 7 12 12 22 7 12 2" }),
+    React.createElement("polyline", { points: "2 17 12 22 22 17" }),
+    React.createElement("polyline", { points: "2 12 12 17 22 12" })));
+const Brain = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96-.44 2.5 2.5 0 0 1 0-3.12 3.014 3.014 0 0 1-.44-4.88 2.5 2.5 0 0 1 0-3.12A2.5 2.5 0 0 1 9.5 2Z" }),
+    React.createElement("path", { d: "M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96-.44 2.5 2.5 0 0 0 0-3.12 3.014 3.014 0 0 0 .44-4.88 2.5 2.5 0 0 0 0-3.12A2.5 2.5 0 0 0 14.5 2Z" })));
+const X = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("line", { x1: "18", y1: "6", x2: "6", y2: "18" }),
+    React.createElement("line", { x1: "6", y1: "6", x2: "18", y2: "18" })));
+const Cpu = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("rect", { x: "4", y: "4", width: "16", height: "16", rx: "2", ry: "2" }),
+    React.createElement("rect", { x: "9", y: "9", width: "6", height: "6" }),
+    React.createElement("line", { x1: "9", y1: "1", x2: "9", y2: "4" }),
+    React.createElement("line", { x1: "15", y1: "1", x2: "15", y2: "4" }),
+    React.createElement("line", { x1: "9", y1: "20", x2: "9", y2: "23" }),
+    React.createElement("line", { x1: "15", y1: "20", x2: "15", y2: "23" }),
+    React.createElement("line", { x1: "20", y1: "9", x2: "23", y2: "9" }),
+    React.createElement("line", { x1: "20", y1: "15", x2: "23", y2: "15" }),
+    React.createElement("line", { x1: "1", y1: "9", x2: "4", y2: "9" }),
+    React.createElement("line", { x1: "1", y1: "15", x2: "4", y2: "15" })));
+const Droplet = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M12 22a7 7 0 0 0 7-7c0-4.3-7-11-7-11S5 10.7 5 15a7 7 0 0 0 7 7z" })));
+const Loader2 = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M21 12a9 9 0 1 1-6.219-8.56" })));
+const Plus = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("line", { x1: "12", y1: "5", x2: "12", y2: "19" }),
+    React.createElement("line", { x1: "5", y1: "12", x2: "19", y2: "12" })));
+const LayoutGrid = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("rect", { x: "3", y: "3", width: "7", height: "7" }),
+    React.createElement("rect", { x: "14", y: "3", width: "7", height: "7" }),
+    React.createElement("rect", { x: "14", y: "14", width: "7", height: "7" }),
+    React.createElement("rect", { x: "3", y: "14", width: "7", height: "7" })));
+const CheckCircle2 = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" }),
+    React.createElement("path", { d: "m9 12 2 2 4-4" })));
+const AlertCircle = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("circle", { cx: "12", cy: "12", r: "10" }),
+    React.createElement("line", { x1: "12", y1: "8", x2: "12", y2: "12" }),
+    React.createElement("line", { x1: "12", y1: "16", x2: "12.01", y2: "16" })));
+const Shirt = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M15 3h6v5l-3 1v12h-12v-12l-3-1v-5h6a3 3 0 0 1 6 0Z" }),
+    React.createElement("path", { d: "M21 8H3" }),
+    React.createElement("path", { d: "M12 22V6" })));
+const Tag = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("path", { d: "M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l7.3-7.3a1 1 0 0 0 0-1.41L12 2z" }),
+    React.createElement("line", { x1: "7", y1: "7", x2: "7.01", y2: "7" })));
+const Sliders = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("line", { x1: "4", y1: "21", x2: "4", y2: "14" }),
+    React.createElement("line", { x1: "4", y1: "10", x2: "4", y2: "3" }),
+    React.createElement("line", { x1: "12", y1: "21", x2: "12", y2: "12" }),
+    React.createElement("line", { x1: "12", y1: "8", x2: "12", y2: "3" }),
+    React.createElement("line", { x1: "20", y1: "21", x2: "20", y2: "16" }),
+    React.createElement("line", { x1: "20", y1: "12", x2: "20", y2: "3" }),
+    React.createElement("line", { x1: "2", y1: "14", x2: "6", y2: "14" }),
+    React.createElement("line", { x1: "10", y1: "8", x2: "14", y2: "8" }),
+    React.createElement("line", { x1: "18", y1: "16", x2: "22", y2: "16" })));
+const Info = ({ size = 16, className = "" }) => (React.createElement("svg", { xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", className: className },
+    React.createElement("circle", { cx: "12", cy: "12", r: "10" }),
+    React.createElement("line", { x1: "12", y1: "16", x2: "12", y2: "12" }),
+    React.createElement("line", { x1: "12", y1: "8", x2: "12.01", y2: "8" })));
+const apiKey = ""; // 执行环境自动注入
+// 图像规范缩放处理
+const resizeImage = (file) => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_DIM = 1024;
+                let w = img.width;
+                let h = img.height;
+                if (w > MAX_DIM || h > MAX_DIM) {
+                    if (w > h) {
+                        h = Math.round((h * MAX_DIM) / w);
+                        w = MAX_DIM;
+                    }
+                    else {
+                        w = Math.round((w * MAX_DIM) / h);
+                        h = MAX_DIM;
+                    }
+                }
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/png', 0.9));
+            };
+            img.onerror = () => reject(new Error("图片加载失败"));
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+};
+function ImagePreview({ image, onClose }) {
+    const closeRef = useRef(null);
+    const backdropGesture = useRef(null);
+    useEffect(() => {
+        const previousFocus = document.activeElement;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        closeRef.current?.focus();
+        const handleEscape = e => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+            }
+        };
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('keydown', handleEscape);
+            document.body.style.overflow = previousOverflow;
+            if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+                previousFocus.focus();
+        };
+    }, []);
+    return (React.createElement("div", { className: "image-preview", role: "dialog", "aria-modal": "true", "aria-label": "\u8BBE\u8BA1\u56FE\u7247\u9884\u89C8", onDragStart: e => e.preventDefault(), onDragOver: e => e.preventDefault(), onDrop: e => { e.preventDefault(); e.stopPropagation(); }, onPointerDown: e => { backdropGesture.current = e.target === e.currentTarget ? { x: e.clientX, y: e.clientY, moved: false } : null; }, onPointerMove: e => {
+            const g = backdropGesture.current;
+            if (g && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 5)
+                g.moved = true;
+        }, onPointerCancel: () => { backdropGesture.current = null; }, onClick: e => {
+            const g = backdropGesture.current;
+            backdropGesture.current = null;
+            if (e.target === e.currentTarget && g && !g.moved)
+                onClose();
+        }, onKeyDown: e => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+            }
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                closeRef.current?.focus();
+            }
+        } },
+        React.createElement("div", { className: "image-preview-content" },
+            React.createElement("div", { className: "image-preview-media" },
+                React.createElement("img", { src: image.preview, draggable: false, onDragStart: e => e.preventDefault(), alt: image.label || '设计大图' })),
+            React.createElement("div", { className: "image-preview-footer" },
+                React.createElement("p", null, image.label),
+                React.createElement("button", { ref: closeRef, type: "button", className: "image-preview-close", onClick: onClose },
+                    React.createElement(X, { size: 14 }),
+                    "\u5173\u95ED\u9884\u89C8")))));
+}
+function App() {
+    // 核心业务导航与生成控制状态
+    let refImage = __initial("refImage", () => null), setRefImage = value => {
+        refImage = typeof value === "function" ? value(refImage) : value;
+        __states["refImage"] = refImage;
+    };
+    let silhouetteSource = __initial("silhouetteSource", () => 'preset'), setSilhouetteSource = value => {
+        silhouetteSource = typeof value === "function" ? value(silhouetteSource) : value;
+        __states["silhouetteSource"] = silhouetteSource;
+    };
+    let styleImage = __initial("styleImage", () => null), setStyleImage = value => {
+        styleImage = typeof value === "function" ? value(styleImage) : value;
+        __states["styleImage"] = styleImage;
+    };
+    let isStyleUploading = __initial("isStyleUploading", () => false), setIsStyleUploading = value => {
+        isStyleUploading = typeof value === "function" ? value(isStyleUploading) : value;
+        __states["isStyleUploading"] = isStyleUploading;
+    };
+    let styleUploadError = __initial("styleUploadError", () => ''), setStyleUploadError = value => {
+        styleUploadError = typeof value === "function" ? value(styleUploadError) : value;
+        __states["styleUploadError"] = styleUploadError;
+    };
+    const styleUploadLockRef = useRef(false);
+    let evolutionMode = __initial("evolutionMode", () => 'color'), setEvolutionMode = value => {
+        evolutionMode = typeof value === "function" ? value(evolutionMode) : value;
+        __states["evolutionMode"] = evolutionMode;
+    };
+    let results = __initial("results", () => ({ variants: [] })), setResults = value => {
+        results = typeof value === "function" ? value(results) : value;
+        __states["results"] = results;
+    };
+    const usedIdeaLabelsRef = useRef([]); // 仅保留创意去重标签，不存储历史图像或档案
+    let creativePrompt = __initial("creativePrompt", () => ''), setCreativePrompt = value => {
+        creativePrompt = typeof value === "function" ? value(creativePrompt) : value;
+        __states["creativePrompt"] = creativePrompt;
+    };
+    // 物理特征提取分析状态
+    let isAnalyzing = __initial("isAnalyzing", () => false), setIsAnalyzing = value => {
+        isAnalyzing = typeof value === "function" ? value(isAnalyzing) : value;
+        __states["isAnalyzing"] = isAnalyzing;
+    };
+    let garmentAnalysis = __initial("garmentAnalysis", () => ({
+        material: '',
+        category: '',
+        silhouette: '',
+        summary: '' // 自动提炼极其自然且符合AI渲染逻辑的英文流利细节摘要
+    })), setGarmentAnalysis = value => {
+        garmentAnalysis = typeof value === "function" ? value(garmentAnalysis) : value;
+        __states["garmentAnalysis"] = garmentAnalysis;
+    };
+    // 运行时进程控制
+    let isGenerating = __initial("isGenerating", () => false), setIsGenerating = value => {
+        isGenerating = typeof value === "function" ? value(isGenerating) : value;
+        __states["isGenerating"] = isGenerating;
+    };
+    let activeTask = __initial("activeTask", () => null), setActiveTask = value => {
+        activeTask = typeof value === "function" ? value(activeTask) : value;
+        __states["activeTask"] = activeTask;
+    };
+    let progress = __initial("progress", () => 0), setProgress = value => {
+        progress = typeof value === "function" ? value(progress) : value;
+        __states["progress"] = progress;
+    };
+    let selectedImage = __initial("selectedImage", () => null), setSelectedImage = value => {
+        selectedImage = typeof value === "function" ? value(selectedImage) : value;
+        __states["selectedImage"] = selectedImage;
+    };
+    let isDragging = __initial("isDragging", () => false), setIsDragging = value => {
+        isDragging = typeof value === "function" ? value(isDragging) : value;
+        __states["isDragging"] = isDragging;
+    };
+    const resultDragRef = useRef(null);
+    let dragPreview = __initial("dragPreview", () => null), setDragPreview = value => {
+        dragPreview = typeof value === "function" ? value(dragPreview) : value;
+        __states["dragPreview"] = dragPreview;
+    };
+    const resultDropLockRef = useRef(false);
+    let resultDropError = __initial("resultDropError", () => ''), setResultDropError = value => {
+        resultDropError = typeof value === "function" ? value(resultDropError) : value;
+        __states["resultDropError"] = resultDropError;
+    };
+    const abortControllerRef = useRef(null);
+    // 阻断异常任务
+    const stopGeneration = () => {
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+        }
+        setIsGenerating(false);
+        setActiveTask(null);
+        setResults(prev => ({
+            variants: prev.variants.filter(v => !v.isLoading)
+        }));
+    };
+    const MODES = useMemo(() => [
+        { id: 'color', label: '奢侈品色彩演化', desc: '基于材质品类，构思 6 种与原图显著不同且符合奢侈大牌经典美学的纯净单色系', icon: Droplet },
+        { id: 'elements', label: '材质微雕加元素', desc: '保留原有廓形剪裁，依据材质特性 and 服装品类无缝融合 6 种新工艺设计细节', icon: Palette },
+        { id: 'silhouette', label: '材质锁定改款式', desc: '锁定当前核心面料，智能推演 6 款完全不同的时尚剪裁版型与重构廓形', icon: Scissors },
+        { id: 'creative', label: '多维趋势企划脑暴', desc: '打破细节补丁局限，结合脑暴词适度重构轮廓、比例 and 裁切，输出极具设计感的商业成衣', icon: Brain }
+    ], []);
+    const callGemini = async (model, payload, retries = 5, signal) => {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const delays = [1000, 2000, 4000, 8000, 16000];
+        for (let i = 0; i < retries; i++) {
+            if (signal?.aborted)
+                throw new Error("AbortError");
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    signal
+                });
+                const text = await response.text();
+                const data = JSON.parse(text);
+                if (response.ok)
+                    return data;
+                if (response.status === 429 || response.status >= 500)
+                    throw new Error("Retryable");
+                throw new Error(data?.error?.message || "API Error");
+            }
+            catch (err) {
+                if (err.name === 'AbortError' || signal?.aborted)
+                    throw new Error("AbortError");
+                if (i === retries - 1)
+                    throw err;
+                await new Promise(r => setTimeout(r, delays[i]));
+            }
+        }
+    };
+    const callGeminiImage = async (prompt, b64, signal) => {
+        const payload = {
+            contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: b64 } }] }],
+            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+        };
+        const res = await callGemini('gemini-3.1-flash-image', payload, 5, signal);
+        const imgData = res.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+        return imgData ? `data:image/png;base64,${imgData}` : null;
+    };
+    // 仅供新增参考图分支使用，原有单图请求与提示词保持不变。
+    const callGeminiStyleImage = async (prompt, sourceB64, styleB64, signal) => {
+        const payload = {
+            contents: [{ parts: [
+                        { text: prompt },
+                        { text: 'IMAGE 1 — SOURCE MATERIAL AND COLOR ONLY.' },
+                        { inlineData: { mimeType: 'image/png', data: sourceB64 } },
+                        { text: 'IMAGE 2 — TARGET GARMENT STYLE ONLY. Never copy its fabric or color.' },
+                        { inlineData: { mimeType: 'image/png', data: styleB64 } }
+                    ] }],
+            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+        };
+        const res = await callGemini('gemini-3.1-flash-image', payload, 5, signal);
+        const imgData = res.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+        return imgData ? `data:image/png;base64,${imgData}` : null;
+    };
+    // --- 高阶时装多维提取分析大脑 ---
+    const analyzeGarment = async (refB64, signal) => {
+        const systemPrompt = `你是一位顶尖的国际时装结构和面料分析专家。请仔细观察提供的服装图片，识别出它以下四个关键维度的信息：
+    1. 材质 (material): 提炼核心面料（例如: 粗纺羊毛呢、重磅纯棉、蕾丝薄纱、丝滑色丁、机能尼龙、水洗牛仔等）。
+    2. 品类 (category): 精确到细分款式类目（例如: 西装夹克、连帽卫衣、直筒大衣、吊带连衣裙、工装长裤等）。
+    3. 廓形 (silhouette): 判定当前服装的整体剪裁与结构形态（例如: H型宽松落肩、收腰A字版型、修身垫肩结构、茧型长款、直筒修身等）。
+    4. 英文流利摘要 (summary): 一句极其精炼、流畅地道的英文成衣描述，用于指导AI绘图模型渲染（继承上传文件特征提纯内核）。必须真实包含面料材质、核心色彩肌理和核心裁剪细节，例如: 'a premium burgundy crepe strapless wide-leg jumpsuit with clean minimalist drape' 或 'a heavy-knit black wool crewneck cardigan with chunky ribbed textures'。
+    
+    必须严格返回如下格式的 JSON 对象：
+    {
+      "material": "高精度材质描述",
+      "category": "细分服装品类",
+      "silhouette": "结构廓形描述",
+      "summary": "A detailed, fluent English description of the original garment for high-end rendering"
+    }`;
+        const payload = {
+            contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: refB64 } }] }],
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "OBJECT",
+                    properties: {
+                        material: { type: "STRING" },
+                        category: { type: "STRING" },
+                        silhouette: { type: "STRING" },
+                        summary: { type: "STRING" }
+                    },
+                    required: ["material", "category", "silhouette", "summary"]
+                }
+            }
+        };
+        const res = await callGemini('gemini-2.5-flash-preview-09-2025', payload, 5, signal);
+        return JSON.parse(res.candidates[0].content.parts[0].text);
+    };
+    const brainstormColors = async (refB64, material, category, existingIdeas = [], signal) => {
+        const avoidMsg = existingIdeas.length > 0 ? `绝对避开以下颜色词汇: [${existingIdeas.join(', ')}]。` : "";
+        const systemPrompt = `针对一款材质为【${material}】、品类为【${category}】的服装，设计 6 种符合国际高端奢侈品牌（如Hermès、Loro Piana、Brunello Cucinelli）审美倾向的极致配色方案。
+    要求：
+    1. 必须使用极其简单、具体、明确的【经典英文颜色单色词】（例如 'Burgundy', 'Navy Blue', 'Olive Green', 'Camel', 'Off-white', 'Charcoal Gray', 'Sage Green', 'Taupe'），不需要任何带有文学色彩、富有诗意、比喻或诗情画意的抽象词汇。
+    2. 坚决避免任何描述性的杂乱词，防止AI图像渲染时将诗意词汇误解为新出现的面料图案或装饰纹理。
+    3. ${avoidMsg}
+    必须返回一个包含 6 个简单英文颜色词汇的 JSON 数组：["Color1", "Color2", "Color3" ...]`;
+        const payload = {
+            contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: refB64 } }] }],
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: { type: "ARRAY", items: { type: "STRING" } }
+            }
+        };
+        const res = await callGemini('gemini-2.5-flash-preview-09-2025', payload, 5, signal);
+        return JSON.parse(res.candidates[0].content.parts[0].text);
+    };
+    const brainstormElements = async (refB64, material, category, silhouette, existingIdeas = [], signal) => {
+        const avoidMsg = existingIdeas.length > 0 ? `避免雷同以下创意: [${existingIdeas.join(', ')}]。` : "";
+        const systemPrompt = `已知服装：材质【${material}】、品类【${category}】、廓形【${silhouette}】。
+    任务：在确保基础剪裁版型不变的前提下，融合 6 个高匹配度且增强质感的创意新工艺细节。${avoidMsg}
+    返回包含 6 个工艺变体的 JSON 数组：["工艺创意1", "工艺创意2", "工艺创意3" ...]`;
+        const payload = {
+            contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: refB64 } }] }],
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: { type: "ARRAY", items: { type: "STRING" } }
+            }
+        };
+        const res = await callGemini('gemini-2.5-flash-preview-09-2025', payload, 5, signal);
+        return JSON.parse(res.candidates[0].content.parts[0].text);
+    };
+    const brainstormSilhouettes = async (refB64, material, category, existingIdeas = [], signal) => {
+        const avoidMsg = existingIdeas.length > 0 ? `不要与以下版型方向重复: [${existingIdeas.join(', ')}]。` : "";
+        const systemPrompt = `面料为【${material}】、品类为【${category}】。
+    任务：参考原图，将其版型演化为 6 个全然不同的流行、经典时尚廓形结构。${avoidMsg}
+    返回 6 个具体改款方案名称 of JSON 数组：["版型改款1", "版型改款2", "版型改款3" ...]`;
+        const payload = {
+            contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: refB64 } }] }],
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: { type: "ARRAY", items: { type: "STRING" } }
+            }
+        };
+        const res = await callGemini('gemini-2.5-flash-preview-09-2025', payload, 5, signal);
+        return JSON.parse(res.candidates[0].content.parts[0].text);
+    };
+    const brainstormCreative = async (refB64, modifier = '', existingIdeas = [], signal) => {
+        const avoidMsg = existingIdeas.length > 0 ? `CRITICAL: You MUST NOT repeat any of the following ideas: [${existingIdeas.join(', ')}]. Generate completely new variations.` : "";
+        const modifierText = modifier ? `重点遵循此修饰方向: "${modifier}"。` : `请根据服装材质 DNA 自主构思 6 个不同的商业演化变体方向。`;
+        const systemPrompt = `你是一位欧美时尚 market 专家。请分析图片服装并构思 6 个符合“欧美大众审美”的变体。
+1. 款式具备商业可行性。
+2. ${modifierText}
+3. 可适度改变廓形。
+4. ${avoidMsg}
+必须返回 JSON：{"analysis": "核心风格定义", "suggestions": ["款式方案1", "款式方案2", "款式方案3", "款式方案4", "款式方案5", "款式方案6"]}`;
+        const payload = {
+            contents: [{ parts: [{ text: systemPrompt }, { inlineData: { mimeType: "image/png", data: refB64 } }] }],
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "OBJECT",
+                    properties: {
+                        analysis: { type: "STRING" },
+                        suggestions: { type: "ARRAY", items: { type: "STRING" } }
+                    },
+                    required: ["analysis", "suggestions"]
+                }
+            }
+        };
+        const res = await callGemini('gemini-2.5-flash-preview-09-2025', payload, 5, signal);
+        return JSON.parse(res.candidates[0].content.parts[0].text);
+    };
+    const processFile = async (file) => {
+        if (!file || !file.type.startsWith('image/'))
+            return;
+        try {
+            const resizedDataUrl = await resizeImage(file);
+            const b64Data = resizedDataUrl.split(',')[1];
+            setRefImage({ b64: b64Data, preview: resizedDataUrl, label: "参考原图" });
+            setResults({ variants: [] });
+            setGarmentAnalysis({ material: '', category: '', silhouette: '', summary: '' });
+            setIsAnalyzing(true);
+            try {
+                const analysisResult = await analyzeGarment(b64Data, null);
+                setGarmentAnalysis(analysisResult);
+            }
+            catch (err) {
+                console.warn("Garment Analysis Error:", err);
+            }
+            finally {
+                setIsAnalyzing(false);
+            }
+        }
+        catch (err) {
+            console.warn(err);
+        }
+    };
+    const replaceWithGeneratedImage = async (variant) => {
+        if (!variant?.preview || isGenerating || isAnalyzing || resultDropLockRef.current)
+            return;
+        const preview = variant.preview;
+        resultDropLockRef.current = true;
+        setResultDropError('');
+        try {
+            if (!preview.startsWith('data:image/'))
+                throw new Error('无效的结果图片');
+            const response = await fetch(preview);
+            const blob = await response.blob();
+            await processFile(new File([blob], 'generated-reference.png', { type: blob.type || 'image/png' }));
+        }
+        catch (error) {
+            setResultDropError('替换参考图失败，请重试');
+        }
+        finally {
+            resultDropLockRef.current = false;
+        }
+    };
+    const isOverReference = (x, y) => {
+        const rect = document.getElementById('source-reference-dropzone')?.getBoundingClientRect();
+        return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    };
+    const startResultPointer = (event, variant) => {
+        if (event.button !== 0 || event.target.closest('button') || isGenerating || isAnalyzing || resultDropLockRef.current || !variant.preview || variant.isLoading || variant.isError)
+            return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        resultDragRef.current = { variant, x: event.clientX, y: event.clientY, moved: false, pointerId: event.pointerId };
+        setResultDropError('');
+    };
+    const moveResultPointer = event => {
+        const drag = resultDragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId)
+            return;
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 6)
+            drag.moved = true;
+        if (drag.moved) {
+            setIsDragging(isOverReference(event.clientX, event.clientY));
+            setDragPreview({ preview: drag.variant.preview, id: drag.variant.id, x: event.clientX, y: event.clientY });
+        }
+    };
+    const endResultPointer = event => {
+        const drag = resultDragRef.current;
+        resultDragRef.current = null;
+        setDragPreview(null);
+        setIsDragging(false);
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        if (drag && drag.pointerId === event.pointerId && drag.moved && isOverReference(event.clientX, event.clientY)) {
+            replaceWithGeneratedImage(drag.variant);
+        }
+    };
+    const dropReferenceImage = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        setIsDragging(false);
+        processFile(event.dataTransfer.files[0]);
+    };
+    const processStyleFile = async (file) => {
+        if (!file || isGenerating || styleUploadLockRef.current)
+            return;
+        setStyleUploadError('');
+        if (!file.type.startsWith('image/')) {
+            setStyleUploadError('请选择图片文件');
+            return;
+        }
+        styleUploadLockRef.current = true;
+        setIsStyleUploading(true);
+        setStyleImage(null);
+        try {
+            // 单独读取款式图；不触发原图的材质分析或清空现有结果。
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(new Error('图片读取失败'));
+                reader.onabort = () => reject(new Error('图片读取已取消'));
+                reader.readAsDataURL(file);
+            });
+            const image = new Image();
+            await new Promise((resolve, reject) => {
+                image.onload = resolve;
+                image.onerror = () => reject(new Error('图片加载失败'));
+                image.src = dataUrl;
+            });
+            const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(image.width * scale));
+            canvas.height = Math.max(1, Math.round(image.height * scale));
+            canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+            const preview = canvas.toDataURL('image/png');
+            setStyleImage({ preview, b64: preview.split(',')[1], label: file.name });
+        }
+        catch (err) {
+            setStyleUploadError('图片读取失败，请重新上传');
+        }
+        finally {
+            styleUploadLockRef.current = false;
+            setIsStyleUploading(false);
+        }
+    };
+    const usesStyleReference = evolutionMode === 'silhouette' && silhouetteSource === 'reference';
+    const canGenerate = !!refImage && !isAnalyzing && (!usesStyleReference || (!!styleImage && !isStyleUploading));
+    const generateVariants = async (isAppend = false) => {
+        if (!refImage || isGenerating)
+            return;
+        if (usesStyleReference && (!canGenerate || styleUploadLockRef.current))
+            return;
+        const styleReferenceB64 = usesStyleReference ? styleImage.b64 : null;
+        setIsGenerating(true);
+        setProgress(0);
+        const ctrl = new AbortController();
+        abortControllerRef.current = ctrl;
+        const signal = ctrl.signal;
+        const existingLabels = [
+            ...results.variants.map(v => v.label),
+            ...usedIdeaLabelsRef.current
+        ].filter(l => l && !l.includes("方案"));
+        try {
+            let activeAnalysis = { ...garmentAnalysis };
+            if (!activeAnalysis.material || !activeAnalysis.category || !activeAnalysis.summary) {
+                setActiveTask('analyzing');
+                setProgress(10);
+                const autoAnalysis = await analyzeGarment(refImage.b64, signal);
+                if (signal.aborted)
+                    return;
+                setGarmentAnalysis(autoAnalysis);
+                activeAnalysis = autoAnalysis;
+            }
+            setActiveTask('brainstorm');
+            setProgress(25);
+            let targetPool = [];
+            if (styleReferenceB64) {
+                targetPool = [`参考款式 · 材质迁移 ${String((isAppend ? results.variants.length : 0) + 1).padStart(2, '0')}`];
+            }
+            else if (evolutionMode === 'color') {
+                targetPool = await brainstormColors(refImage.b64, activeAnalysis.material, activeAnalysis.category, existingLabels, signal);
+            }
+            else if (evolutionMode === 'elements') {
+                targetPool = await brainstormElements(refImage.b64, activeAnalysis.material, activeAnalysis.category, activeAnalysis.silhouette, existingLabels, signal);
+            }
+            else if (evolutionMode === 'silhouette') {
+                targetPool = await brainstormSilhouettes(refImage.b64, activeAnalysis.material, activeAnalysis.category, existingLabels, signal);
+            }
+            else {
+                const creativeRes = await brainstormCreative(refImage.b64, creativePrompt, existingLabels, signal);
+                targetPool = creativeRes.suggestions || [];
+            }
+            if (signal.aborted)
+                return;
+            setActiveTask('rendering');
+            const newPlaceholders = targetPool.map((idea, i) => ({
+                id: `v_${Date.now()}_${i}`,
+                label: idea,
+                isLoading: true
+            }));
+            setResults(prev => ({
+                variants: isAppend ? [...prev.variants, ...newPlaceholders] : newPlaceholders
+            }));
+            const basePromptSuffix = `, professional high-end fashion catalog photography, studio solid lighting, crystal clear apparel textures, hyper-detailed, extremely clean.`;
+            let completed = 0;
+            await runImageBatch(targetPool.map((_, index) => index), async (i) => {
+                if (signal.aborted)
+                    return;
+                const idea = targetPool[i];
+                let prompt = "";
+                if (styleReferenceB64) {
+                    prompt = `Create ONE finished garment using TWO references with strictly separate roles.
+          IMAGE 1 is the ONLY source of material, fabric, knit or weave structure, stitch scale, thickness, texture, drape, sheen, original colors, prints and patterns. Preserve these properties exactly. Source garment analysis: ${activeAnalysis.summary}.
+          IMAGE 2 defines the target STYLE ONLY: follow its silhouette, neckline, collar, sleeves, length, proportions, closures, seams, cut and construction. Reconstruct this target style using IMAGE 1's material and original colors and patterns.
+          Do NOT copy IMAGE 2's material, texture, print, color, person, background or accessories. Do NOT retain IMAGE 1's original silhouette when it conflicts with IMAGE 2. Do NOT fall back to automatic preset styles or blend two silhouettes.
+          Output one garment photograph, not a collage, split view or comparison. ${basePromptSuffix}`;
+                }
+                else if (evolutionMode === 'color') {
+                    // 深度重构色彩演化 Prompt，实施绝对的图案/花纹无损保留逻辑
+                    prompt = `Recolor the base fabric color of this garment into "${idea}". The original garment is ${activeAnalysis.summary}. 
+          CRITICAL PATTERN PRESERVATION RULE: If the garment contains any original printed patterns, stripes, graphics, artwork, floral designs, embroidered elements, logos, or texts, you MUST keep these details 100% untouched, unaltered, sharp, and clearly visible in their exact original form, shapes, and positions. Only cleanly, precisely, and beautifully recolor the underlying solid/base textile dye to "${idea}". Do NOT paint over, blur, warp, or change the color/shape of the printed graphics/patterns.
+          Ensure the exact original garment shape, drape, fit, folds, and silhouette remain entirely unchanged. ${basePromptSuffix}`;
+                }
+                else if (evolutionMode === 'elements') {
+                    prompt = `Add the specific design detail or accent: "${idea}" onto this garment. It is based on ${activeAnalysis.summary}.
+          CRITICAL: Do NOT change the base garment shape, original fit or body silhouette. Only realistically stitch or construct the new design detail "${idea}" on top of the original item seamlessly. ${basePromptSuffix}`;
+                }
+                else if (evolutionMode === 'silhouette') {
+                    prompt = `Completely restructure and evolve the garment style to: "${idea}". 
+          CRITICAL TEXTURE & COLOR LOCK: The new garment MUST be crafted in the EXACT same fabric, pattern, print, floral design, texture, and color scheme as the original garment (${activeAnalysis.summary}). Do NOT change the fabric material or the color. Only restructure the cut, length, collar, sleeves, and silhouette drape.
+          Ensure any silhouette changes look highly deliberate, crisp, structural, and luxury-grade. Avoid any messy, accidental fabric sagging or amateur tailoring defects. ${basePromptSuffix}`;
+                }
+                else {
+                    // 多维脑暴的高端渲染核心 Prompt：完美对接原版材质DNA（summary），保证生成效果
+                    prompt = `An elite runway-level design variant derived from the original garment: "${idea}". 
+          It is a refined garment based on the premium design DNA of ${activeAnalysis.summary}.
+          
+          CRITICAL COLOR & PATTERN HEREDITY: You MUST 100% preserve and inherit the exact fabric texture, print pattern, floral design, and color palette of the original garment. Do NOT change the print/pattern to solid or other colors. The fabric material and color MUST remain completely identical to the original input image.
+          
+          SILHOUETTE EVOLUTION: Re-engineer and drape the garment structure based on the idea: "${idea}". Translate this design idea to modify only the structure, fit, silhouette, collar, or tailoring.
+          
+          VISUAL RULES: Every drape, fold, pleat, waistline, collar transition, or tapered leg shape must be executed with master-class couturier precision. Each pattern cut must look highly deliberate, crisp, and beautifully proportioned to the model's body, maintaining an impeccable high-fashion silhouette without any sloppy, accidental fabric bulk, or cheap tailoring defects. ${basePromptSuffix}`;
+                }
+                try {
+                    const img = styleReferenceB64
+                        ? await callGeminiStyleImage(prompt, refImage.b64, styleReferenceB64, signal)
+                        : await callGeminiImage(prompt, refImage.b64, signal);
+                    if (signal.aborted)
+                        return;
+                    setResults(prev => {
+                        const items = [...prev.variants];
+                        const idx = items.findIndex(v => v.id === newPlaceholders[i].id);
+                        if (idx !== -1) {
+                            if (img) {
+                                const updatedItem = { ...items[idx], preview: img, isLoading: false };
+                                usedIdeaLabelsRef.current.push(updatedItem.label);
+                                items[idx] = updatedItem;
+                            }
+                            else {
+                                items[idx] = { ...items[idx], isLoading: false, isError: true };
+                            }
+                        }
+                        return { variants: items };
+                    });
+                }
+                catch (e) {
+                    if (signal.aborted)
+                        return;
+                }
+                setProgress(Math.round((++completed / targetPool.length) * 100));
+            }, signal);
+        }
+        catch (e) {
+            if (e.message !== 'AbortError')
+                console.warn('设计生成出现异常:', e.message);
+        }
+        finally {
+            if (abortControllerRef.current === ctrl) {
+                setIsGenerating(false);
+                setActiveTask(null);
+                setResults(prev => ({ variants: prev.variants.filter(v => !v.isLoading) }));
+                abortControllerRef.current = null;
+            }
+        }
+    };
+    return {
+        get refImage() {
+            return refImage;
+        },
+        get setRefImage() {
+            return setRefImage;
+        },
+        get silhouetteSource() {
+            return silhouetteSource;
+        },
+        get setSilhouetteSource() {
+            return setSilhouetteSource;
+        },
+        get styleImage() {
+            return styleImage;
+        },
+        get setStyleImage() {
+            return setStyleImage;
+        },
+        get isStyleUploading() {
+            return isStyleUploading;
+        },
+        get setIsStyleUploading() {
+            return setIsStyleUploading;
+        },
+        get styleUploadError() {
+            return styleUploadError;
+        },
+        get setStyleUploadError() {
+            return setStyleUploadError;
+        },
+        get styleUploadLockRef() {
+            return styleUploadLockRef;
+        },
+        get evolutionMode() {
+            return evolutionMode;
+        },
+        get setEvolutionMode() {
+            return setEvolutionMode;
+        },
+        get results() {
+            return results;
+        },
+        get setResults() {
+            return setResults;
+        },
+        get usedIdeaLabelsRef() {
+            return usedIdeaLabelsRef;
+        },
+        get creativePrompt() {
+            return creativePrompt;
+        },
+        get setCreativePrompt() {
+            return setCreativePrompt;
+        },
+        get isAnalyzing() {
+            return isAnalyzing;
+        },
+        get setIsAnalyzing() {
+            return setIsAnalyzing;
+        },
+        get garmentAnalysis() {
+            return garmentAnalysis;
+        },
+        get setGarmentAnalysis() {
+            return setGarmentAnalysis;
+        },
+        get isGenerating() {
+            return isGenerating;
+        },
+        get setIsGenerating() {
+            return setIsGenerating;
+        },
+        get activeTask() {
+            return activeTask;
+        },
+        get setActiveTask() {
+            return setActiveTask;
+        },
+        get progress() {
+            return progress;
+        },
+        get setProgress() {
+            return setProgress;
+        },
+        get selectedImage() {
+            return selectedImage;
+        },
+        get setSelectedImage() {
+            return setSelectedImage;
+        },
+        get isDragging() {
+            return isDragging;
+        },
+        get setIsDragging() {
+            return setIsDragging;
+        },
+        get resultDragRef() {
+            return resultDragRef;
+        },
+        get dragPreview() {
+            return dragPreview;
+        },
+        get setDragPreview() {
+            return setDragPreview;
+        },
+        get resultDropLockRef() {
+            return resultDropLockRef;
+        },
+        get resultDropError() {
+            return resultDropError;
+        },
+        get setResultDropError() {
+            return setResultDropError;
+        },
+        get abortControllerRef() {
+            return abortControllerRef;
+        },
+        get stopGeneration() {
+            return stopGeneration;
+        },
+        get MODES() {
+            return MODES;
+        },
+        get callGemini() {
+            return callGemini;
+        },
+        get callGeminiImage() {
+            return callGeminiImage;
+        },
+        get callGeminiStyleImage() {
+            return callGeminiStyleImage;
+        },
+        get analyzeGarment() {
+            return analyzeGarment;
+        },
+        get brainstormColors() {
+            return brainstormColors;
+        },
+        get brainstormElements() {
+            return brainstormElements;
+        },
+        get brainstormSilhouettes() {
+            return brainstormSilhouettes;
+        },
+        get brainstormCreative() {
+            return brainstormCreative;
+        },
+        get processFile() {
+            return processFile;
+        },
+        get replaceWithGeneratedImage() {
+            return replaceWithGeneratedImage;
+        },
+        get isOverReference() {
+            return isOverReference;
+        },
+        get startResultPointer() {
+            return startResultPointer;
+        },
+        get moveResultPointer() {
+            return moveResultPointer;
+        },
+        get endResultPointer() {
+            return endResultPointer;
+        },
+        get dropReferenceImage() {
+            return dropReferenceImage;
+        },
+        get processStyleFile() {
+            return processStyleFile;
+        },
+        get usesStyleReference() {
+            return usesStyleReference;
+        },
+        get canGenerate() {
+            return canGenerate;
+        },
+        get generateVariants() {
+            return generateVariants;
+        }
+    };
+}
+
+;globalThis.__original={get Sparkles(){return Sparkles},get UploadCloud(){return UploadCloud},get Scissors(){return Scissors},get Download(){return Download},get Maximize2(){return Maximize2},get Palette(){return Palette},get Layers(){return Layers},get Brain(){return Brain},get X(){return X},get Cpu(){return Cpu},get Droplet(){return Droplet},get Loader2(){return Loader2},get Plus(){return Plus},get LayoutGrid(){return LayoutGrid},get CheckCircle2(){return CheckCircle2},get AlertCircle(){return AlertCircle},get Shirt(){return Shirt},get Tag(){return Tag},get Sliders(){return Sliders},get Info(){return Info},get resizeImage(){return resizeImage},get ImagePreview(){return ImagePreview},get App(){return App},createApp:()=>App()};

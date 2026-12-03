@@ -1,0 +1,2595 @@
+{
+  "tools": [
+    {
+      "id": "revision",
+      "name": "全品类改款",
+      "category": "设计改款",
+      "description": "上传原款并按改款方向延展多种设计方案。",
+      "inputs": [
+        {
+          "id": "refImage",
+          "label": "原款参考图",
+          "required": true,
+          "hint": "支持图片上传；原图是结构与材质基础"
+        },
+        {
+          "id": "styleImage",
+          "label": "参考版型",
+          "required": false,
+          "hint": "用于参考廓形、比例和结构"
+        },
+        {
+          "id": "materialImage",
+          "label": "参考面料",
+          "required": false,
+          "hint": "用于参考面料的纹理、厚薄和垂感"
+        }
+      ],
+      "fields": [
+        {
+          "id": "silhouetteSource",
+          "label": "款式来源",
+          "type": "select",
+          "options": [
+            "原有自动改款",
+            "上传参考图"
+          ],
+          "defaultValue": "原有自动改款"
+        },
+        {
+          "id": "creativePrompt",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": "",
+          "hint": "局部版型、风格或工艺要求"
+        },
+        {
+          "id": "revisionConstraints",
+          "label": "工艺与保留要求",
+          "type": "textarea",
+          "defaultValue": "",
+          "maxLength": 600,
+          "hint": "例如保留原款七颗纽扣和罗纹下摆，袖口不加装饰"
+        }
+      ],
+      "modes": [
+        {
+          "id": "color",
+          "label": "换服装颜色"
+        },
+        {
+          "id": "elements",
+          "label": "添加设计细节"
+        },
+        {
+          "id": "silhouette",
+          "label": "保留面料改版型"
+        },
+        {
+          "id": "creative",
+          "label": "开发新款"
+        }
+      ],
+      "action": "生成改款方案",
+      "outputCount": 6
+    },
+    {
+      "id": "knit",
+      "name": "毛织改款",
+      "category": "毛织设计",
+      "description": "以版型、面料和颜色约束进行毛织款式演化。",
+      "inputs": [
+        {
+          "id": "refImage",
+          "label": "原款参考图",
+          "required": true
+        },
+        {
+          "id": "styleImage",
+          "label": "款式参考图",
+          "required": false
+        },
+        {
+          "id": "materialImage",
+          "label": "材质参考图",
+          "required": false,
+          "hint": "提供纱线/组织/厚度与垂感"
+        }
+      ],
+      "fields": [
+        {
+          "id": "silhouetteSource",
+          "label": "版型来源",
+          "type": "select",
+          "options": [
+            "预设款式",
+            "上传参考图"
+          ],
+          "defaultValue": "预设款式"
+        },
+        {
+          "id": "creativePrompt",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "modes": [
+        {
+          "id": "color",
+          "label": "换服装颜色"
+        },
+        {
+          "id": "elements",
+          "label": "添加设计细节"
+        },
+        {
+          "id": "silhouette",
+          "label": "保留面料改版型"
+        },
+        {
+          "id": "creative",
+          "label": "开发新款"
+        }
+      ],
+      "action": "生成毛织改款",
+      "outputCount": 6,
+      "note": "款式参考控制版型，材质参考控制纱线、织法和垂感。"
+    },
+    {
+      "id": "sketch",
+      "name": "手绘融合",
+      "category": "设计融合",
+      "description": "从服装线稿生成成衣效果，可搭配面料与模特参考。",
+      "inputs": [
+        {
+          "id": "sketch",
+          "label": "手绘设计稿",
+          "required": true,
+          "hint": "款式结构唯一依据"
+        },
+        {
+          "id": "reference",
+          "label": "面料参考图",
+          "required": true,
+          "hint": "材质、花纹、颜色可分别取自参考图；款式结构仅以手绘稿为准"
+        },
+        {
+          "id": "model",
+          "label": "模特参考",
+          "required": false,
+          "hint": "指定人物、姿势与构图"
+        }
+      ],
+      "fields": [
+        {
+          "id": "sketchView",
+          "label": "手绘结构",
+          "type": "select",
+          "options": [
+            "半幅前片 · 对称补全",
+            "完整设计 · 按原稿",
+            "自动判断"
+          ],
+          "defaultValue": "半幅前片 · 对称补全"
+        },
+        {
+          "id": "referenceSubject",
+          "label": "参考主体",
+          "type": "select",
+          "options": [
+            "只取上装",
+            "只取下装",
+            "只取裙装",
+            "面料特写",
+            "匹配手绘品类"
+          ],
+          "defaultValue": "只取上装",
+          "hint": "只定位参考图中要取属性的主体；成衣款式仍以手绘稿为准"
+        },
+        {
+          "id": "materialSource",
+          "label": "材质来源",
+          "type": "select",
+          "options": [
+            "参考图",
+            "手绘稿",
+            "自定义"
+          ],
+          "defaultValue": "参考图"
+        },
+        {
+          "id": "patternSource",
+          "label": "花纹来源",
+          "type": "select",
+          "options": [
+            "参考图",
+            "手绘稿",
+            "无花纹",
+            "自定义"
+          ],
+          "defaultValue": "参考图"
+        },
+        {
+          "id": "colorSource",
+          "label": "配色来源",
+          "type": "select",
+          "options": [
+            "参考图",
+            "手绘稿",
+            "自定义"
+          ],
+          "defaultValue": "参考图"
+        },
+        {
+          "id": "materialStrength",
+          "label": "材质融合程度",
+          "type": "select",
+          "options": [
+            "轻度借鉴",
+            "自然融合",
+            "尽量还原"
+          ],
+          "defaultValue": "自然融合"
+        },
+        {
+          "id": "materialDetail",
+          "label": "自定义材质",
+          "type": "textarea",
+          "defaultValue": "",
+          "required": true
+        },
+        {
+          "id": "patternStrength",
+          "label": "花纹融合程度",
+          "type": "select",
+          "options": [
+            "轻度借鉴",
+            "自然融合",
+            "尽量还原"
+          ],
+          "defaultValue": "自然融合"
+        },
+        {
+          "id": "patternDetail",
+          "label": "自定义花纹",
+          "type": "textarea",
+          "defaultValue": "",
+          "required": true
+        },
+        {
+          "id": "colorStrength",
+          "label": "配色融合程度",
+          "type": "select",
+          "options": [
+            "轻度借鉴",
+            "自然融合",
+            "尽量还原"
+          ],
+          "defaultValue": "自然融合"
+        },
+        {
+          "id": "colorDetail",
+          "label": "自定义配色",
+          "type": "textarea",
+          "defaultValue": "",
+          "required": true
+        },
+        {
+          "id": "patternScale",
+          "label": "花纹尺度",
+          "type": "select",
+          "options": [
+            "原始尺度",
+            "缩小花纹",
+            "放大花纹"
+          ],
+          "defaultValue": "原始尺度"
+        },
+        {
+          "id": "garmentLength",
+          "label": "衣长（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": true,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "garmentChest",
+          "label": "胸围（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": true,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "garmentShoulder",
+          "label": "肩宽（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": false,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "garmentWaist",
+          "label": "腰围（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": false,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "garmentSleeve",
+          "label": "袖长（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": false,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "garmentHem",
+          "label": "下摆围（cm）",
+          "type": "number",
+          "defaultValue": "",
+          "min": 0.1,
+          "max": 500,
+          "required": false,
+          "hint": "成衣测量值；围度为整圈"
+        },
+        {
+          "id": "presentation",
+          "label": "呈现方式",
+          "type": "select",
+          "options": [
+            "白底成衣 · 正面",
+            "模特上身 · 正面"
+          ],
+          "defaultValue": "白底成衣 · 正面"
+        },
+        {
+          "id": "notes",
+          "label": "补充说明",
+          "type": "text",
+          "defaultValue": ""
+        }
+      ],
+      "action": "生成融合效果",
+      "outputCount": 1,
+      "note": "款式只按手绘图；参考图的材质、花纹和颜色分别按所选维度使用。"
+    },
+    {
+      "id": "recolor",
+      "name": "改色",
+      "category": "色彩设计",
+      "description": "按色系、智能搭配或吸管取色替换指定衣物颜色。",
+      "inputs": [
+        {
+          "id": "originalImage",
+          "label": "原款图片",
+          "required": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "targetScope",
+          "label": "换色部位",
+          "type": "select",
+          "options": [
+            "上装 / 主体",
+            "整套衣物",
+            "仅下装"
+          ],
+          "defaultValue": "上装 / 主体"
+        },
+        {
+          "id": "colorStrategy",
+          "label": "换色策略",
+          "type": "select",
+          "options": [
+            "保留花纹",
+            "协调双色",
+            "整体纯色"
+          ],
+          "defaultValue": "保留花纹"
+        },
+        {
+          "id": "useToneOverride",
+          "label": "本次覆盖协调双色",
+          "type": "toggle",
+          "defaultValue": false
+        },
+        {
+          "id": "deepTone",
+          "label": "本次深色",
+          "type": "color",
+          "defaultValue": "#243D36"
+        },
+        {
+          "id": "lightTone",
+          "label": "本次浅色",
+          "type": "color",
+          "defaultValue": "#E1DDD2"
+        },
+        {
+          "id": "customPrompt",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "modes": [
+        {
+          "id": "family",
+          "label": "色系选色"
+        },
+        {
+          "id": "smart",
+          "label": "组合搭配"
+        },
+        {
+          "id": "manual",
+          "label": "吸管自定义"
+        }
+      ],
+      "action": "生成改色结果",
+      "outputCount": 1,
+      "note": "支持原图吸管取色和多条颜色替换规则。"
+    },
+    {
+      "id": "elements",
+      "name": "服装加元素",
+      "category": "设计细节",
+      "description": "在原款结构上增加指定服装元素并保持整体版型。",
+      "inputs": [
+        {
+          "id": "originalImage",
+          "label": "服装原图",
+          "required": true
+        },
+        {
+          "id": "elementReferenceImage",
+          "label": "元素参考图",
+          "required": false,
+          "multiple": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "elementCategory",
+          "label": "元素类别",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "elementDetail",
+          "label": "元素细节",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "elementPlacement",
+          "label": "添加位置",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "inputText",
+          "label": "设计想法",
+          "type": "textarea",
+          "defaultValue": "",
+          "hint": "描述想添加的服装元素"
+        },
+        {
+          "id": "anchorMode",
+          "label": "创作基准",
+          "type": "select",
+          "options": [
+            "当前版本",
+            "回到原稿"
+          ],
+          "defaultValue": "当前版本"
+        },
+        {
+          "id": "suggestions",
+          "label": "专属工艺灵感",
+          "type": "multiselect",
+          "options": [],
+          "defaultValue": "",
+          "hint": "分析后提供6条建议供点选"
+        }
+      ],
+      "action": "发送设计想法",
+      "outputCount": 1,
+      "note": "对话输入、当前/原稿基准切换、AI生成的6条建议；严格保持原衣版型与剪裁。"
+    },
+    {
+      "id": "region",
+      "name": "框选修改",
+      "category": "局部修改",
+      "description": "在生成结果上框选区域并提交局部修改要求。",
+      "inputs": [
+        {
+          "id": "image",
+          "label": "款式图",
+          "required": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "annotations",
+          "label": "框选批注",
+          "type": "text",
+          "defaultValue": "",
+          "hint": "在图片画布上拖拽创建一个或多个修改区域"
+        }
+      ],
+      "action": "提交局部修改",
+      "outputCount": 1,
+      "note": "画布拖拽框选；框外必须保留原图。"
+    },
+    {
+      "id": "swatch",
+      "name": "纱线织样",
+      "category": "面料设计",
+      "description": "根据纱线、颜色与织法参数规划并生成布片小样。",
+      "inputs": [
+        {
+          "id": "yarns",
+          "label": "纱线图片",
+          "required": true,
+          "multiple": true,
+          "hint": "上传1–6种纱线，可分别填写规格"
+        }
+      ],
+      "fields": [
+        {
+          "id": "explorationMode",
+          "label": "探索方式",
+          "type": "select",
+          "options": [
+            "多样探索",
+            "粗细对照"
+          ],
+          "defaultValue": "多样探索"
+        },
+        {
+          "id": "densities",
+          "label": "密度",
+          "type": "multiselect",
+          "options": [
+            "紧密",
+            "适中",
+            "疏松"
+          ],
+          "defaultValue": "紧密,适中,疏松"
+        },
+        {
+          "id": "strandCounts",
+          "label": "并纱股数",
+          "type": "multiselect",
+          "options": [
+            "1",
+            "2",
+            "3"
+          ],
+          "defaultValue": "1,2,3"
+        },
+        {
+          "id": "stripeSteps",
+          "label": "条纹步长",
+          "type": "multiselect",
+          "options": [
+            "2",
+            "4",
+            "6",
+            "8",
+            "12"
+          ],
+          "defaultValue": "2,4,6,8,12"
+        },
+        {
+          "id": "sampleSize",
+          "label": "小样尺寸",
+          "type": "select",
+          "options": [
+            "10×10cm",
+            "20×20cm",
+            "30×30cm"
+          ],
+          "defaultValue": "20×20cm"
+        },
+        {
+          "id": "gauge",
+          "label": "针织粗细",
+          "type": "select",
+          "options": [
+            "自动探索",
+            "粗针",
+            "细针"
+          ],
+          "defaultValue": "自动探索"
+        },
+        {
+          "id": "stitches",
+          "label": "针法/组织",
+          "type": "multiselect",
+          "options": [
+            "平针",
+            "1×1 罗纹",
+            "2×2 罗纹",
+            "桂花针",
+            "绞花"
+          ],
+          "defaultValue": "平针,1×1 罗纹,2×2 罗纹,桂花针,绞花"
+        },
+        {
+          "id": "mix",
+          "label": "配纱方式",
+          "type": "select",
+          "options": [
+            "自动探索 · 单纱 / 并织 / 条纹",
+            "仅单纱",
+            "仅多纱 · 并织 / 条纹"
+          ],
+          "defaultValue": "自动探索 · 单纱 / 并织 / 条纹"
+        },
+        {
+          "id": "notes",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "action": "生成6个小样方案",
+      "outputCount": 6,
+      "note": "1–6张纱线输入、10/20/30cm尺寸、粗针/细针、针法多选与配纱方式。"
+    },
+    {
+      "id": "tryon",
+      "name": "面料试穿",
+      "category": "面料应用",
+      "description": "将布片小样贴合到服装原图，呈现上身效果。",
+      "inputs": [
+        {
+          "id": "garment",
+          "label": "款式图",
+          "required": true
+        },
+        {
+          "id": "swatch",
+          "label": "面料小样",
+          "required": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "swatchSize",
+          "label": "小样尺寸",
+          "type": "select",
+          "options": [
+            "10×10cm",
+            "20×20cm",
+            "30×30cm"
+          ],
+          "defaultValue": "20×20cm"
+        },
+        {
+          "id": "scope",
+          "label": "应用部位",
+          "type": "select",
+          "options": [
+            "整件服装",
+            "衣身",
+            "袖子",
+            "领口与门襟",
+            "指定部位"
+          ],
+          "defaultValue": "整件服装"
+        },
+        {
+          "id": "customScope",
+          "label": "指定部位",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "scale",
+          "label": "花型比例",
+          "type": "range",
+          "defaultValue": 100,
+          "min": 50,
+          "max": 200
+        },
+        {
+          "id": "direction",
+          "label": "纹理方向",
+          "type": "select",
+          "options": [
+            "按小样原方向",
+            "纵向",
+            "横向",
+            "斜向 45°"
+          ],
+          "defaultValue": "按小样原方向"
+        },
+        {
+          "id": "color",
+          "label": "面料配色",
+          "type": "select",
+          "options": [
+            "使用面料原色",
+            "保留款图配色"
+          ],
+          "defaultValue": "使用面料原色"
+        },
+        {
+          "id": "drape",
+          "label": "面料垂感",
+          "type": "select",
+          "options": [
+            "跟随面料质感",
+            "柔软垂顺",
+            "挺括有型"
+          ],
+          "defaultValue": "跟随面料质感"
+        },
+        {
+          "id": "presentation",
+          "label": "展示方式",
+          "type": "select",
+          "options": [
+            "白底成衣",
+            "保留原图展示",
+            "模特上身"
+          ],
+          "defaultValue": "白底成衣"
+        },
+        {
+          "id": "notes",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "action": "生成上身效果",
+      "outputCount": 1
+    },
+    {
+      "id": "white",
+      "name": "3D白底图",
+      "category": "商品视觉",
+      "description": "从服装照片还原廓形、纹理和自然立体感，生成白底图。",
+      "inputs": [
+        {
+          "id": "garmentPhoto",
+          "label": "服装照片",
+          "required": true
+        },
+        {
+          "id": "detailReferences",
+          "label": "细节参考图",
+          "required": false,
+          "multiple": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "background",
+          "label": "背景风格",
+          "type": "select",
+          "options": [
+            "纯净白底",
+            "经典冷灰",
+            "高级杏色"
+          ],
+          "defaultValue": "纯净白底"
+        },
+        {
+          "id": "brightness",
+          "label": "画面亮度",
+          "type": "range",
+          "defaultValue": 100,
+          "min": 50,
+          "max": 150
+        },
+        {
+          "id": "optimizePage",
+          "label": "页面布局优化",
+          "type": "toggle",
+          "defaultValue": true
+        },
+        {
+          "id": "removeWatermark",
+          "label": "去除图片水印",
+          "type": "toggle",
+          "defaultValue": true
+        },
+        {
+          "id": "enhanceDetails",
+          "label": "增强面料细节",
+          "type": "toggle",
+          "defaultValue": true
+        }
+      ],
+      "action": "生成立体服装图",
+      "outputCount": 1
+    },
+    {
+      "id": "photo",
+      "name": "一键实拍图",
+      "category": "商品视觉",
+      "description": "用正面、背面和细节参考图补齐商品实拍视角。",
+      "inputs": [
+        {
+          "id": "front",
+          "label": "正面参考",
+          "required": false
+        },
+        {
+          "id": "back",
+          "label": "背面参考",
+          "required": false
+        },
+        {
+          "id": "detail",
+          "label": "历史细节参考",
+          "required": false
+        },
+        {
+          "id": "detailReferences",
+          "label": "细节参考图",
+          "required": false,
+          "multiple": true
+        }
+      ],
+      "fields": [
+        {
+          "id": "detailType",
+          "label": "细节位置",
+          "type": "select",
+          "options": [
+            "领口",
+            "袖口",
+            "下摆",
+            "面料"
+          ],
+          "defaultValue": "面料"
+        },
+        {
+          "id": "views",
+          "label": "补图视角",
+          "type": "text",
+          "defaultValue": "正面,背面,领口,面料",
+          "hint": "选择正面、背面、侧面或细节视角"
+        },
+        {
+          "id": "background",
+          "label": "背景",
+          "type": "select",
+          "options": [
+            "纯白",
+            "浅灰",
+            "沿用参考"
+          ],
+          "defaultValue": "纯白"
+        },
+        {
+          "id": "ratio",
+          "label": "生成画幅",
+          "type": "select",
+          "options": [
+            "3:4"
+          ],
+          "defaultValue": "3:4",
+          "hint": "统一按 3:4 请求；其他比例的结果也可正常保存。"
+        },
+        {
+          "id": "notes",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "action": "生成补图",
+      "outputCount": 4,
+      "note": "补图视角多选；每张结果支持原图框选修正。"
+    },
+    {
+      "id": "look",
+      "name": "模特LOOK",
+      "category": "视觉呈现",
+      "description": "将单品放置到模特、姿态和场景中，生成单张或整套Lookbook。",
+      "inputs": [
+        {
+          "id": "garmentFront",
+          "label": "服装正面",
+          "required": true
+        },
+        {
+          "id": "garmentBack",
+          "label": "服装背面",
+          "required": false
+        },
+        {
+          "id": "garmentDetail",
+          "label": "历史服装细节",
+          "required": false
+        },
+        {
+          "id": "detailReferences",
+          "label": "细节参考图",
+          "required": false,
+          "multiple": true
+        },
+        {
+          "id": "modelImage",
+          "label": "模特参考图",
+          "required": false
+        },
+        {
+          "id": "sceneImage",
+          "label": "场景参考图",
+          "required": false
+        }
+      ],
+      "modes": [
+        {
+          "id": "single",
+          "label": "单张图片"
+        },
+        {
+          "id": "lookbook",
+          "label": "Lookbook 套图"
+        }
+      ],
+      "fields": [
+        {
+          "id": "modelType",
+          "label": "模特类型",
+          "type": "select",
+          "options": [
+            "超模脸",
+            "标准身材",
+            "大码1XL",
+            "大码2XL",
+            "娇小身材"
+          ],
+          "defaultValue": "超模脸"
+        },
+        {
+          "id": "modelMode",
+          "label": "模特来源",
+          "type": "select",
+          "options": [
+            "预设模特",
+            "参考人物"
+          ],
+          "defaultValue": "预设模特"
+        },
+        {
+          "id": "sceneMode",
+          "label": "场景来源",
+          "type": "select",
+          "options": [
+            "预设场景",
+            "参考场景"
+          ],
+          "defaultValue": "预设场景"
+        },
+        {
+          "id": "poseSource",
+          "label": "姿态来源",
+          "type": "select",
+          "options": [
+            "指定姿态",
+            "保持参考人物原姿势"
+          ],
+          "defaultValue": "指定姿态"
+        },
+        {
+          "id": "scene",
+          "label": "场景",
+          "type": "select",
+          "options": [
+            "纯白摄影棚",
+            "极简灰棚",
+            "巴黎街头",
+            "北欧森林",
+            "现代办公",
+            "豪华室内",
+            "极简海滩",
+            "极简几何展台",
+            "街头咖啡馆",
+            "现代温馨家居",
+            "赛博霓线街头",
+            "当代艺术画廊",
+            "旷野无垠沙丘",
+            "热效植物温室",
+            "欧洲复古庄园",
+            "纯净天空之镜",
+            "高反差色彩棚"
+          ],
+          "defaultValue": "纯白摄影棚"
+        },
+        {
+          "id": "time",
+          "label": "时段",
+          "type": "select",
+          "options": [
+            "早上",
+            "中午",
+            "傍晚",
+            "晚上"
+          ],
+          "defaultValue": "中午"
+        },
+        {
+          "id": "lighting",
+          "label": "布光",
+          "type": "select",
+          "options": [
+            "全局光",
+            "均匀柔光",
+            "电影感光影",
+            "黄金时刻",
+            "伦勃朗光",
+            "Y2K硬闪光灯"
+          ],
+          "defaultValue": "全局光"
+        },
+        {
+          "id": "pose",
+          "label": "姿态",
+          "type": "select",
+          "options": [
+            "站立",
+            "自信地行走",
+            "双手叉腰",
+            "优雅地坐着",
+            "靠墙站立",
+            "转身回头凝视",
+            "双手插兜",
+            "双臂交叉",
+            "朝镜头走来",
+            "背对镜头走开",
+            "整理衣物",
+            "看手机",
+            "伸展双臂",
+            "优雅地舞蹈",
+            "动态奔跑",
+            "欢快跳跃",
+            "坐在台阶上",
+            "躺在草地上",
+            "跪下",
+            "蹲着",
+            "身体前倾",
+            "歪头",
+            "举起一只手",
+            "指向某处",
+            "拍手",
+            "端着咖啡杯",
+            "系鞋带",
+            "棚拍分腿力量站姿",
+            "棚拍叉腰仰头",
+            "棚拍坐凳翘腿",
+            "棚拍单臂举过头顶",
+            "棚拍斜靠道具桌",
+            "棚拍侧脸凝视远方",
+            "棚拍手部靠近面部",
+            "棚拍对位站姿手撩发",
+            "棚拍单膝跪地手臂伸展"
+          ],
+          "defaultValue": "站立"
+        },
+        {
+          "id": "expression",
+          "label": "表情",
+          "type": "select",
+          "options": [
+            "自然微笑",
+            "自信微笑",
+            "温柔微笑",
+            "俏皮微笑",
+            "严肃表情",
+            "沉思表情",
+            "惊讶表情",
+            "开心愉悦",
+            "平静安详",
+            "梦幻眼神",
+            "深情注视",
+            "害羞微笑",
+            "开怀大笑",
+            "微微撇嘴",
+            "冷酷高冷",
+            "温暖友善",
+            "优雅端庄",
+            "好奇表情"
+          ],
+          "defaultValue": "自然微笑"
+        },
+        {
+          "id": "accessories",
+          "label": "搭配配饰",
+          "type": "multiselect",
+          "options": [
+            "瑜伽裤",
+            "西裤",
+            "牛仔裤",
+            "短裤",
+            "休闲裤",
+            "白色短袖T恤",
+            "白色长袖体恤",
+            "衬衫",
+            "短袖套头",
+            "长袖套头",
+            "运动鞋",
+            "拖鞋",
+            "高跟鞋",
+            "靴子",
+            "凉鞋",
+            "大檐帽",
+            "棒球帽",
+            "渔夫帽",
+            "毛线帽",
+            "墨镜",
+            "耳环",
+            "金项链",
+            "银项链",
+            "珍珠项链",
+            "戒指"
+          ],
+          "defaultValue": "",
+          "hint": "可按配饰分类多选"
+        },
+        {
+          "id": "aspectRatio",
+          "label": "生成画幅",
+          "type": "select",
+          "options": [
+            "3:4"
+          ],
+          "defaultValue": "3:4",
+          "hint": "统一按 3:4 请求；其他比例的结果也可正常保存。"
+        },
+        {
+          "id": "composition",
+          "label": "构图",
+          "type": "select",
+          "options": [
+            "全身",
+            "半身"
+          ],
+          "defaultValue": "全身"
+        },
+        {
+          "id": "dof",
+          "label": "景深",
+          "type": "select",
+          "options": [
+            "无背景虚化",
+            "自然虚化",
+            "背景虚化"
+          ],
+          "defaultValue": "自然虚化"
+        },
+        {
+          "id": "lookbookPreset",
+          "label": "Lookbook方案",
+          "type": "select",
+          "options": [
+            "电商标准 4 姿态组图",
+            "秀场走秀 3 姿态组图",
+            "时尚大片 4 姿态组图",
+            "都市通勤 4 姿态组图",
+            "松弛日常 4 姿态组图",
+            "服装展示 4 姿态组图",
+            "动感活力 4 姿态组图",
+            "优雅气质 4 姿态组图"
+          ],
+          "defaultValue": "电商标准 4 姿态组图"
+        },
+        {
+          "id": "notes",
+          "label": "指令重绘",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "action": "生成图片",
+      "outputCount": 1,
+      "note": "套图方案真实选项含电商标准、秀场走秀、时尚大片、都市通勤、松弛日常、服装展示、动感活力、优雅气质；支持结果指令重绘。"
+    },
+    {
+      "id": "outfit",
+      "name": "单品搭配",
+      "category": "搭配设计",
+      "description": "从原始单品生成成套搭配或同系列扩款。",
+      "inputs": [
+        {
+          "id": "source",
+          "label": "原始单品",
+          "required": true,
+          "hint": "JPG/PNG/WebP，最大10MB"
+        }
+      ],
+      "fields": [
+        {
+          "id": "sourceCategory",
+          "label": "原款品类",
+          "type": "select",
+          "options": [
+            "上装",
+            "下装",
+            "连衣裙",
+            "外套"
+          ],
+          "defaultValue": "上装"
+        },
+        {
+          "id": "style",
+          "label": "风格",
+          "type": "select",
+          "options": [
+            "通勤简约",
+            "休闲日常",
+            "法式优雅",
+            "轻户外",
+            "新中式",
+            "甜美浪漫",
+            "街头潮流"
+          ],
+          "defaultValue": "通勤简约"
+        },
+        {
+          "id": "season",
+          "label": "季节",
+          "type": "select",
+          "options": [
+            "春秋",
+            "夏季",
+            "冬季",
+            "四季"
+          ],
+          "defaultValue": "春秋"
+        },
+        {
+          "id": "paletteDirection",
+          "label": "配套配色方向",
+          "type": "select",
+          "options": [
+            "四组配色比较",
+            "同色层次",
+            "邻近配色",
+            "明暗对比",
+            "局部点色"
+          ],
+          "defaultValue": "四组配色比较"
+        },
+        {
+          "id": "targets",
+          "label": "目标品类",
+          "type": "multiselect",
+          "options": [
+            "短袖上衣",
+            "衬衫",
+            "针织衫",
+            "外套",
+            "长裤",
+            "短裤",
+            "半裙",
+            "连衣裙"
+          ],
+          "defaultValue": "长裤",
+          "required": true
+        },
+        {
+          "id": "presentation",
+          "label": "呈现方式",
+          "type": "select",
+          "options": [
+            "白底成衣",
+            "模特上身"
+          ],
+          "defaultValue": "白底成衣"
+        },
+        {
+          "id": "strength",
+          "label": "延展幅度",
+          "type": "select",
+          "options": [
+            "轻度延展",
+            "适度延展",
+            "大胆延展"
+          ],
+          "defaultValue": "适度延展"
+        },
+        {
+          "id": "backgroundTheme",
+          "label": "背景与场景",
+          "type": "select",
+          "options": [
+            "默认白底",
+            "海岛度假",
+            "海边日落",
+            "法式街区",
+            "城市通勤",
+            "咖啡馆日常",
+            "花园田园",
+            "山野户外",
+            "新中式庭院",
+            "复古室内",
+            "轻奢酒店",
+            "节日派对",
+            "自定义"
+          ],
+          "defaultValue": "默认白底"
+        },
+        {
+          "id": "backgroundMode",
+          "label": "应用方式",
+          "type": "select",
+          "options": [
+            "场景背景",
+            "白底点缀"
+          ],
+          "defaultValue": "场景背景"
+        },
+        {
+          "id": "backgroundDensity",
+          "label": "点缀程度",
+          "type": "select",
+          "options": [
+            "轻点缀",
+            "适中",
+            "丰富"
+          ],
+          "defaultValue": "轻点缀"
+        },
+        {
+          "id": "backgroundNotes",
+          "label": "自定义背景要求",
+          "type": "textarea",
+          "defaultValue": "",
+          "required": true
+        },
+        {
+          "id": "locks",
+          "label": "延续原款",
+          "type": "multiselect",
+          "options": [
+            "配色",
+            "材质",
+            "图案",
+            "设计元素"
+          ],
+          "defaultValue": "配色,材质,设计元素"
+        },
+        {
+          "id": "notes",
+          "label": "补充要求",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "modes": [
+        {
+          "id": "outfit",
+          "label": "成套搭配"
+        },
+        {
+          "id": "series",
+          "label": "系列扩款"
+        }
+      ],
+      "action": "生成4组方案",
+      "outputCount": 4
+    },
+    {
+      "id": "production",
+      "name": "服装制单",
+      "category": "生产资料",
+      "description": "识别款式结构，按尺码表生成可核对的生产单并制作订单。",
+      "inputs": [
+        {
+          "id": "image",
+          "label": "衣服正面",
+          "required": true
+        },
+        {
+          "id": "back",
+          "label": "背面 / 补充图",
+          "required": false
+        }
+      ],
+      "fields": [
+        {
+          "id": "code",
+          "label": "款号",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "name",
+          "label": "款名",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "category",
+          "label": "款式类型",
+          "type": "select",
+          "options": [
+            "上装",
+            "外套",
+            "连衣裙",
+            "半裙",
+            "裤装"
+          ],
+          "defaultValue": "上装"
+        },
+        {
+          "id": "fit",
+          "label": "版型",
+          "type": "select",
+          "options": [
+            "合体",
+            "常规",
+            "宽松"
+          ],
+          "defaultValue": "常规"
+        },
+        {
+          "id": "sleeve",
+          "label": "袖长类型",
+          "type": "select",
+          "options": [
+            "无袖",
+            "短袖",
+            "长袖"
+          ],
+          "defaultValue": "长袖"
+        },
+        {
+          "id": "length",
+          "label": "长度类型",
+          "type": "select",
+          "options": [
+            "短款",
+            "常规长度",
+            "长款"
+          ],
+          "defaultValue": "常规长度"
+        },
+        {
+          "id": "chartId",
+          "label": "净人体尺寸系列",
+          "type": "select",
+          "options": [
+            "常规女装",
+            "大码女装",
+            "Petite 女装",
+            "AsianFit 亚洲码",
+            "Plus 大码",
+            "女装牛仔裤"
+          ],
+          "defaultValue": "常规女装"
+        },
+        {
+          "id": "sizes",
+          "label": "尺码",
+          "type": "text",
+          "defaultValue": "S"
+        },
+        {
+          "id": "referenceHeight",
+          "label": "缺省参考身高 / cm",
+          "type": "number",
+          "defaultValue": 165,
+          "min": 100,
+          "max": 220
+        },
+        {
+          "id": "bustEase",
+          "label": "胸围松量 / cm",
+          "type": "number",
+          "defaultValue": 8,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "id": "waistEase",
+          "label": "腰围松量 / cm",
+          "type": "number",
+          "defaultValue": 6,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "id": "hipEase",
+          "label": "臀围松量 / cm",
+          "type": "number",
+          "defaultValue": 6,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "id": "shoulderEase",
+          "label": "肩宽增量 / cm",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "id": "customer",
+          "label": "客户",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "contact",
+          "label": "联系方式",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "colors",
+          "label": "颜色",
+          "type": "text",
+          "defaultValue": ""
+        },
+        {
+          "id": "material",
+          "label": "面料要求",
+          "type": "textarea",
+          "defaultValue": ""
+        },
+        {
+          "id": "craft",
+          "label": "工艺要求",
+          "type": "textarea",
+          "defaultValue": ""
+        },
+        {
+          "id": "notes",
+          "label": "补充说明",
+          "type": "textarea",
+          "defaultValue": ""
+        }
+      ],
+      "modes": [
+        {
+          "id": "production",
+          "label": "生产单"
+        },
+        {
+          "id": "order",
+          "label": "制作订单"
+        }
+      ],
+      "action": "生成生产单",
+      "outputCount": 1,
+      "note": "款式识别、尺码表/多选尺码、成衣尺寸核对、颜色×尺码数量与订单字段；需人工确认后制作订单。"
+    }
+  ],
+  "recipes": {
+    "patch": {
+      "tool": "elements",
+      "name": "同色贴袋",
+      "asset": "pocket",
+      "ref": "patch",
+      "refname": "罗纹袋口",
+      "note": "在前身两侧各加一个同色贴袋，袋口用罗纹收边。保留圆领和原有针织纹理。",
+      "boxes": [
+        [
+          0.236,
+          0.415,
+          0.19,
+          0.224
+        ],
+        [
+          0.588,
+          0.415,
+          0.186,
+          0.224
+        ]
+      ],
+      "part": "贴袋位置"
+    },
+    "edge": {
+      "tool": "elements",
+      "name": "贴袋＋撞色袖口",
+      "asset": "trim",
+      "ref": "cuff",
+      "refname": "深藏青袖口",
+      "note": "在前身两侧加同色贴袋，两侧袖口改为深藏青色罗纹。",
+      "boxes": [
+        [
+          0.236,
+          0.415,
+          0.19,
+          0.224
+        ],
+        [
+          0.588,
+          0.415,
+          0.186,
+          0.224
+        ]
+      ],
+      "part": "贴袋位置"
+    },
+    "button": {
+      "tool": "region",
+      "name": "深棕纽扣",
+      "asset": "buttons",
+      "ref": "buttonref",
+      "refname": "深棕纽扣",
+      "note": "将门襟上的五颗纽扣换成深棕色，保留扣位、门襟宽度和衣身颜色。",
+      "boxes": [
+        [
+          0.45,
+          0.13,
+          0.1,
+          0.62
+        ]
+      ],
+      "part": "门襟区域"
+    },
+    "blue": {
+      "tool": "recolor",
+      "name": "深藏青",
+      "asset": "navy",
+      "ref": "navymacro",
+      "refname": "深藏青色样",
+      "note": "整件开衫改为深藏青，保留针织肌理和浅色纽扣。",
+      "boxes": [],
+      "color": "#182637"
+    },
+    "green": {
+      "tool": "recolor",
+      "name": "苔藓绿",
+      "asset": "moss",
+      "ref": "mossmacro",
+      "refname": "苔藓绿色样",
+      "note": "整件开衫改为苔藓绿色调，保留针织纹理和浅色纽扣。",
+      "boxes": [],
+      "color": "#41513a"
+    },
+    "shape": {
+      "tool": "revision",
+      "name": "衬衫式改款",
+      "asset": "revision",
+      "ref": "shirt",
+      "refname": "衬衫版型参考",
+      "note": "参考衬衫的翻领和弧形下摆，延展为一件米白针织衬衫。",
+      "boxes": [],
+      "part": "版型参考"
+    }
+  },
+  "colors": {
+    "COLOR_FAMILIES": [
+      {
+        "id": "brown_earth",
+        "name": "大地棕咖色系",
+        "shortName": "大地棕咖",
+        "icon": "🤎",
+        "tagline": "秋冬质感 · 美拉德温润色阶",
+        "colors": [
+          {
+            "id": "c_espresso",
+            "name": "重焙浓缩深黑咖",
+            "hex": "#2A1A14",
+            "depth": "深浓",
+            "vibe": "炭焙深沉 · 极简冷感显瘦",
+            "tag": "经典黑咖"
+          },
+          {
+            "id": "c_chestnut",
+            "name": "熟板栗暖深褐",
+            "hex": "#4A2E20",
+            "depth": "深浓",
+            "vibe": "冬日温润 · 醇厚复古毛呢感",
+            "tag": "热卖深褐"
+          },
+          {
+            "id": "c_caramel",
+            "name": "焦糖美拉德红棕",
+            "hex": "#7A3828",
+            "depth": "中深",
+            "vibe": "暖烘焦糖 · 质感显白女王色",
+            "tag": "爆款美拉德"
+          },
+          {
+            "id": "c_toffee",
+            "name": "太妃糖琥珀暖咖",
+            "hex": "#9C5B32",
+            "depth": "中度",
+            "vibe": "丝滑浓郁 · 针织羊毛高级感",
+            "tag": "经典咖色"
+          },
+          {
+            "id": "c_camel",
+            "name": "法式羊绒暖驼色",
+            "hex": "#BFA07A",
+            "depth": "中浅",
+            "vibe": "老钱松弛 · 优雅知性温润感",
+            "tag": "法式老钱"
+          },
+          {
+            "id": "c_cinnamon",
+            "name": "肉桂烤奶奶茶色",
+            "hex": "#C89E7C",
+            "depth": "中浅",
+            "vibe": "日杂柔光 · 随性自洽通勤色",
+            "tag": "知性奶茶"
+          },
+          {
+            "id": "c_latte",
+            "name": "烘焙生椰燕麦浅咖",
+            "hex": "#D9C4B0",
+            "depth": "轻浅",
+            "vibe": "柔和透气 · 松弛天然织物质感",
+            "tag": "天然原色"
+          },
+          {
+            "id": "c_raw_oat",
+            "name": "原色原麦羊毛米白",
+            "hex": "#EDE4D6",
+            "depth": "高明度",
+            "vibe": "无染色质朴 · 慵懒高级呼吸感",
+            "tag": "纯净原麦"
+          }
+        ]
+      },
+      {
+        "id": "blue_indigo",
+        "name": "蓝调静谧色系",
+        "shortName": "静谧蓝调",
+        "icon": "💙",
+        "tagline": "清冷沉静 · 从原牛深蓝到冰川透蓝",
+        "colors": [
+          {
+            "id": "c_navy_deep",
+            "name": "深渊皇家正统藏青",
+            "hex": "#121E31",
+            "depth": "深浓",
+            "vibe": "干练挺括 · 职场通勤不二之选",
+            "tag": "商务正色"
+          },
+          {
+            "id": "c_raw_indigo",
+            "name": "原牛赤耳重磅深靛蓝",
+            "hex": "#1B324B",
+            "depth": "深浓",
+            "vibe": "工装街头 · 坚韧纯粹复古蓝",
+            "tag": "美式原牛"
+          },
+          {
+            "id": "c_klein_blue",
+            "name": "绝对先锋克莱因蓝",
+            "hex": "#002FA7",
+            "depth": "高饱和",
+            "vibe": "高光吸睛 · 摩登艺术视觉冲击",
+            "tag": "先锋大牌"
+          },
+          {
+            "id": "c_azure_blue",
+            "name": "蔚蓝地中海湛蓝",
+            "hex": "#2563EB",
+            "depth": "中度",
+            "vibe": "游艇度假 · 晴空万里明艳感",
+            "tag": "度假蔚蓝"
+          },
+          {
+            "id": "c_haze_blue",
+            "name": "烟雨雾霾灰蓝",
+            "hex": "#667E96",
+            "depth": "中浅",
+            "vibe": "静谧耐看 · 莫兰迪文艺不挑肤色",
+            "tag": "莫兰迪爆款"
+          },
+          {
+            "id": "c_stonewash",
+            "name": "落色水洗复古浅蓝",
+            "hex": "#8EA3B8",
+            "depth": "浅调",
+            "vibe": "美式街头 · 自由随性丹宁质感",
+            "tag": "休闲水洗"
+          },
+          {
+            "id": "c_glacial_ice",
+            "name": "冰川透海盐汽水蓝",
+            "hex": "#B3D4E5",
+            "depth": "轻浅",
+            "vibe": "视觉降温 · 爽朗清冽氧气感",
+            "tag": "夏日降温"
+          },
+          {
+            "id": "c_morning_dew",
+            "name": "澄澈晨雾透白淡蓝",
+            "hex": "#E0EDF5",
+            "depth": "高明度",
+            "vibe": "轻透仙气 · 晨露微光轻盈感",
+            "tag": "清冷微光"
+          }
+        ]
+      },
+      {
+        "id": "green_forest",
+        "name": "草木森系雅绿",
+        "shortName": "草木森绿",
+        "icon": "💚",
+        "tagline": "自然治愈 · 墨松翠竹与低饱和草木",
+        "colors": [
+          {
+            "id": "c_pine_dark",
+            "name": "暗夜黑松针墨绿",
+            "hex": "#162B22",
+            "depth": "深浓",
+            "vibe": "高定丝绒 · 沉静冷艳贵族气场",
+            "tag": "高贵墨绿"
+          },
+          {
+            "id": "c_emerald_court",
+            "name": "宫廷复古祖母绿",
+            "hex": "#124E3F",
+            "depth": "深浓",
+            "vibe": "典雅奢华 · 绸缎光泽极其显白",
+            "tag": "奢靡祖母绿"
+          },
+          {
+            "id": "c_moss_tactical",
+            "name": "山系野战苔藓绿",
+            "hex": "#3F4E3A",
+            "depth": "中深",
+            "vibe": "机能工装 · 粗粝旷野生命力",
+            "tag": "山系机能"
+          },
+          {
+            "id": "c_matcha_tea",
+            "name": "宇治碾茶自然茶青",
+            "hex": "#556F44",
+            "depth": "中度",
+            "vibe": "日系治愈 · 草木清香温润古雅",
+            "tag": "古风雅绿"
+          },
+          {
+            "id": "c_sage_mori",
+            "name": "低饱和清冷鼠尾草绿",
+            "hex": "#849680",
+            "depth": "中浅",
+            "vibe": "氧气森系 · 柔焦温和静心感",
+            "tag": "森系顶流"
+          },
+          {
+            "id": "c_olive_dusty",
+            "name": "灰豆沙浅橄榄绿",
+            "hex": "#9CA895",
+            "depth": "浅调",
+            "vibe": "耐看耐品 · 亚麻棉麻高级松弛",
+            "tag": "质感豆沙"
+          },
+          {
+            "id": "c_mint_fresh",
+            "name": "清透夏日多巴胺薄荷",
+            "hex": "#6EE7B7",
+            "depth": "亮色",
+            "vibe": "清凉活力 · 减龄薄荷冰淇淋",
+            "tag": "活力多巴胺"
+          },
+          {
+            "id": "c_celadon_mist",
+            "name": "浅茶水墨青瓷霜绿",
+            "hex": "#E2EAE0",
+            "depth": "高明度",
+            "vibe": "东方温玉 · 澄净如水轻灵感",
+            "tag": "江南青瓷"
+          }
+        ]
+      },
+      {
+        "id": "red_rose",
+        "name": "醉红赤霞粉调",
+        "shortName": "醉红粉调",
+        "icon": "❤️",
+        "tagline": "浓烈复古 · 勃艮第醉红至柔嫩微醺粉",
+        "colors": [
+          {
+            "id": "c_burgundy_noir",
+            "name": "勃艮第醉红赤霞珠",
+            "hex": "#4B111A",
+            "depth": "深浓",
+            "vibe": "深邃高定酒红 · 显白贵气女王感",
+            "tag": "气场女王"
+          },
+          {
+            "id": "c_cherry_dark",
+            "name": "极夜车厘子深红",
+            "hex": "#6D1223",
+            "depth": "深浓",
+            "vibe": "法式浪漫 · 丝绒复古浓郁气场",
+            "tag": "复古车厘子"
+          },
+          {
+            "id": "c_cinnabar",
+            "name": "敦煌壁画天然朱砂红",
+            "hex": "#B9382B",
+            "depth": "中浓",
+            "vibe": "国潮重彩 · 东方大美典雅华贵",
+            "tag": "国风朱砂"
+          },
+          {
+            "id": "c_terracotta_brick",
+            "name": "日光暖砖陶土赤红",
+            "hex": "#C2533B",
+            "depth": "中度",
+            "vibe": "粗粝质朴 · 暖意浓烈波西米亚",
+            "tag": "暖阳赤陶"
+          },
+          {
+            "id": "c_dried_rose",
+            "name": "千禧干枯丝绒玫瑰粉",
+            "hex": "#A45B69",
+            "depth": "中浅",
+            "vibe": "微醺浪漫 · 柔焦烟熏知性优雅",
+            "tag": "干枯玫瑰"
+          },
+          {
+            "id": "c_dusty_cinnamon",
+            "name": "烟熏肉桂灰豆沙粉",
+            "hex": "#BD818E",
+            "depth": "浅调",
+            "vibe": "温柔显气色 · 亲肤丝滑不挑皮",
+            "tag": "气质豆沙"
+          },
+          {
+            "id": "c_peach_macaron",
+            "name": "蜜桃奶酪马卡龙粉",
+            "hex": "#F5A4B8",
+            "depth": "甜润",
+            "vibe": "甜美减龄 · 洛可可夏日少女感",
+            "tag": "甜美蜜桃"
+          },
+          {
+            "id": "c_sakura_frost",
+            "name": "初绽初霜落樱浅粉",
+            "hex": "#FCE9EE",
+            "depth": "高明度",
+            "vibe": "干净纯粹 · 白里透粉纯真灵动",
+            "tag": "初霜樱粉"
+          }
+        ]
+      },
+      {
+        "id": "monochrome_grey",
+        "name": "现代极简灰阶",
+        "shortName": "极简黑白灰",
+        "icon": "🖤",
+        "tagline": "建筑雕塑 · 极致反差与微水泥冷调",
+        "colors": [
+          {
+            "id": "c_obsidian_black",
+            "name": "极夜黑曜石哑光纯黑",
+            "hex": "#0F0F12",
+            "depth": "极黑",
+            "vibe": "深邃沉静 · 利落剪裁气场全开",
+            "tag": "绝对显瘦"
+          },
+          {
+            "id": "c_anthracite",
+            "name": "烟熏沥青深炭黑",
+            "hex": "#222327",
+            "depth": "深黑",
+            "vibe": "微光质感 · 羊毛混纺现代时髦",
+            "tag": "暗黑先锋"
+          },
+          {
+            "id": "c_basalt_grey",
+            "name": "玄武岩深铅灰",
+            "hex": "#45484F",
+            "depth": "中深",
+            "vibe": "西装通勤 · 大牌低调沉稳感",
+            "tag": "高级铅灰"
+          },
+          {
+            "id": "c_concrete_grey",
+            "name": "雕塑微水泥工业冷灰",
+            "hex": "#767A83",
+            "depth": "中度",
+            "vibe": "现代极简 · 利落中性剪裁质感",
+            "tag": "工业冷灰"
+          },
+          {
+            "id": "c_slate_light",
+            "name": "石灰岩浅灰麻色",
+            "hex": "#A9ACB4",
+            "depth": "浅灰",
+            "vibe": "温和过渡 · 耐看知性百搭阶梯",
+            "tag": "百搭浅灰"
+          },
+          {
+            "id": "c_oat_greige",
+            "name": "暖调燕麦奶灰灰卡",
+            "hex": "#D3CDC7",
+            "depth": "柔浅",
+            "vibe": "温润羊绒 · 柔和松弛无压迫感",
+            "tag": "老钱燕麦"
+          },
+          {
+            "id": "c_ivory_silk",
+            "name": "典雅丝光象牙乳白",
+            "hex": "#F4F3EE",
+            "depth": "高明度",
+            "vibe": "柔光真丝 · 柔和不刺眼的显贵感",
+            "tag": "象牙柔白"
+          },
+          {
+            "id": "c_pure_white",
+            "name": "无瑕透亮冷冽纯皓白",
+            "hex": "#FFFFFF",
+            "depth": "纯净白",
+            "vibe": "极简纯粹 · 干净明朗高反差焦点",
+            "tag": "纯净白茶"
+          }
+        ]
+      },
+      {
+        "id": "yellow_ochre",
+        "name": "明朗暖阳金橙",
+        "shortName": "暖阳金橙",
+        "icon": "💛",
+        "tagline": "明艳灿烂 · 从多巴胺日光到复古赤赭",
+        "colors": [
+          {
+            "id": "c_sunset_burnt",
+            "name": "晚霞暮光焦糖橙",
+            "hex": "#B84B1A",
+            "depth": "浓郁",
+            "vibe": "落日赤陶 · 粗犷生命力奔放感",
+            "tag": "落日焦橙"
+          },
+          {
+            "id": "c_safari_ochre",
+            "name": "旷野游牧赤赭金棕",
+            "hex": "#C87332",
+            "depth": "中深",
+            "vibe": "风衣皮质 · 旷野Safari狩猎感",
+            "tag": "游牧赤赭"
+          },
+          {
+            "id": "c_sicilian_sun",
+            "name": "西西里日光柠檬黄",
+            "hex": "#E8A71F",
+            "depth": "明朗",
+            "vibe": "度假焦点 · 灿烂明媚热情多巴胺",
+            "tag": "明媚暖黄"
+          },
+          {
+            "id": "c_imperial_gold",
+            "name": "哑光织金复古赤金",
+            "hex": "#DEB14B",
+            "depth": "华贵",
+            "vibe": "宫廷金线 · 典雅贵气复古华美",
+            "tag": "复古金黄"
+          },
+          {
+            "id": "c_custard_warm",
+            "name": "烘焙香草奶冻浅黄",
+            "hex": "#F6D88A",
+            "depth": "中浅",
+            "vibe": "香甜治愈 · 减龄软糯针织感",
+            "tag": "香草奶黄"
+          },
+          {
+            "id": "c_lemon_sorbet",
+            "name": "冷调柠檬冰沙浅黄",
+            "hex": "#FDF09E",
+            "depth": "高明度",
+            "vibe": "清凉解暑 · 氧气夏日汽水感",
+            "tag": "柠檬冰沙"
+          },
+          {
+            "id": "c_linen_cream",
+            "name": "天然未漂亚麻淡金米",
+            "hex": "#F7F3E6",
+            "depth": "高明度",
+            "vibe": "自然质朴 · 松弛原生态呼吸感",
+            "tag": "亚麻淡金"
+          }
+        ]
+      },
+      {
+        "id": "purple_lavender",
+        "name": "暮色浪漫紫调",
+        "shortName": "暮色暮紫",
+        "icon": "💜",
+        "tagline": "唯美神秘 · 从深邃黑加仑到雾霭薰衣草",
+        "colors": [
+          {
+            "id": "c_cassis_noir",
+            "name": "暗夜深邃黑加仑紫",
+            "hex": "#321734",
+            "depth": "深浓",
+            "vibe": "神秘冷艳 · 幽深丝绒气场晚礼感",
+            "tag": "深邃黑加仑"
+          },
+          {
+            "id": "c_plum_smoke",
+            "name": "烟熏暗紫罗兰",
+            "hex": "#582F62",
+            "depth": "中深",
+            "vibe": "摩登知性 · 暗调反差高级品味",
+            "tag": "烟熏紫罗兰"
+          },
+          {
+            "id": "c_cyber_violet",
+            "name": "电光先锋赛博霓虹紫",
+            "hex": "#843BB2",
+            "depth": "饱和",
+            "vibe": "潮流潮酷 · 街头霓虹吸睛焦点",
+            "tag": "赛博潮紫"
+          },
+          {
+            "id": "c_provence_lavender",
+            "name": "普罗旺斯浅薰衣草",
+            "hex": "#9B85B5",
+            "depth": "中浅",
+            "vibe": "唯美仙气 · 梦幻温柔减龄感",
+            "tag": "梦幻薰衣草"
+          },
+          {
+            "id": "c_taro_lilac",
+            "name": "柔雾香芋浅丁香紫",
+            "hex": "#BDAAD2",
+            "depth": "轻浅",
+            "vibe": "软糯奶萌 · 柔和透气少女针织",
+            "tag": "香芋丁香"
+          },
+          {
+            "id": "c_dusk_lilac_grey",
+            "name": "晚霞雪青淡紫灰",
+            "hex": "#D7CCE0",
+            "depth": "浅调",
+            "vibe": "莫兰迪调 · 诗意清透文艺素雅",
+            "tag": "雪青紫灰"
+          },
+          {
+            "id": "c_crystal_purple",
+            "name": "梦幻紫露微光透白",
+            "hex": "#F7F4FA",
+            "depth": "高明度",
+            "vibe": "仙气若现 · 极轻盈通透冰晶感",
+            "tag": "冰晶紫白"
+          }
+        ]
+      },
+      {
+        "id": "cyan_marine",
+        "name": "清凉海盐湖青",
+        "shortName": "海盐湖青",
+        "icon": "🩵",
+        "tagline": "冰川旷野 · 从深海墨黛到清凉海盐薄荷",
+        "colors": [
+          {
+            "id": "c_deep_ocean_teal",
+            "name": "极地暗夜墨海黛青",
+            "hex": "#132C33",
+            "depth": "深浓",
+            "vibe": "深邃沉稳 · 北欧冷淡风大衣色",
+            "tag": "极地墨青"
+          },
+          {
+            "id": "c_chefchaouen",
+            "name": "摩洛哥舍夫沙万纯蓝",
+            "hex": "#1A5B8C",
+            "depth": "中浓",
+            "vibe": "异域风情 · 纯粹迷幻群青长袍",
+            "tag": "沙万纯蓝"
+          },
+          {
+            "id": "c_celadon_ink",
+            "name": "江南远山青瓷竹影",
+            "hex": "#2E6266",
+            "depth": "中深",
+            "vibe": "水墨国韵 · 温润如玉文人墨客",
+            "tag": "水墨远山"
+          },
+          {
+            "id": "c_sea_salt_mint",
+            "name": "冰川海盐薄荷青",
+            "hex": "#4F9FA6",
+            "depth": "中度",
+            "vibe": "瞬间降温 · 清凉透彻汽水感",
+            "tag": "海盐薄荷"
+          },
+          {
+            "id": "c_turquoise_stone",
+            "name": "绿松石印第安青碧",
+            "hex": "#57B5A7",
+            "depth": "中浅",
+            "vibe": "自由不羁 · 异域波西米亚珠宝色",
+            "tag": "绿松石青"
+          },
+          {
+            "id": "c_aqua_marine",
+            "name": "澄澈浅海浪花碧透蓝",
+            "hex": "#8ED6CF",
+            "depth": "轻浅",
+            "vibe": "晶莹爽朗 · 阳光洒在海面的清透",
+            "tag": "浅海浪花"
+          },
+          {
+            "id": "c_frost_white",
+            "name": "冰川初霜莹润透白",
+            "hex": "#EEF8F7",
+            "depth": "高明度",
+            "vibe": "透亮纯洁 · 极致干净高光层次",
+            "tag": "冰川纯白"
+          }
+        ]
+      }
+    ],
+    "MANUAL_COLOR_PRESETS": [
+      {
+        "name": "纯净皓白",
+        "hex": "#FFFFFF"
+      },
+      {
+        "name": "极简冷黑",
+        "hex": "#18181B"
+      },
+      {
+        "name": "雾霾灰蓝",
+        "hex": "#7B90A5"
+      },
+      {
+        "name": "灰豆沙绿",
+        "hex": "#8F9E8B"
+      },
+      {
+        "name": "燕麦奶米",
+        "hex": "#D5CFC9"
+      },
+      {
+        "name": "复古焦糖",
+        "hex": "#8B3A2B"
+      },
+      {
+        "name": "太妃糖咖",
+        "hex": "#A76D43"
+      },
+      {
+        "name": "羊绒暖驼",
+        "hex": "#BFA07A"
+      },
+      {
+        "name": "深邃藏青",
+        "hex": "#1E293B"
+      },
+      {
+        "name": "勃艮第红",
+        "hex": "#58111A"
+      },
+      {
+        "name": "清透薄荷",
+        "hex": "#34D399"
+      },
+      {
+        "name": "樱花柔粉",
+        "hex": "#F472B6"
+      }
+    ],
+    "SMART_THEMES": [
+      {
+        "id": "maillard",
+        "category": "autumn_winter",
+        "name": "复古美拉德暖咖",
+        "subtitle": "秋冬高级暖棕 · 质感显白",
+        "tag": "经典爆款",
+        "palette": [
+          {
+            "name": "焦糖暖棕",
+            "hex": "#8B3A2B",
+            "role": "主色/外套"
+          },
+          {
+            "name": "太妃糖咖",
+            "hex": "#A76D43",
+            "role": "次色/下装"
+          },
+          {
+            "name": "复古金棕",
+            "hex": "#C68B59",
+            "role": "提亮"
+          },
+          {
+            "name": "燕麦暖驼",
+            "hex": "#D8C4B6",
+            "role": "内搭/打底"
+          }
+        ]
+      },
+      {
+        "id": "morandi",
+        "category": "luxury",
+        "name": "静奢莫兰迪灰调",
+        "subtitle": "低饱和温润 · 优雅耐看",
+        "tag": "高级静奢",
+        "palette": [
+          {
+            "name": "雾霾灰蓝",
+            "hex": "#7B90A5",
+            "role": "主色"
+          },
+          {
+            "name": "灰豆沙绿",
+            "hex": "#8F9E8B",
+            "role": "搭配色"
+          },
+          {
+            "name": "燕麦奶灰",
+            "hex": "#D5CFC9",
+            "role": "打底色"
+          },
+          {
+            "name": "干燥烟粉",
+            "hex": "#C8A2A8",
+            "role": "点缀色"
+          }
+        ]
+      },
+      {
+        "id": "old_money",
+        "category": "luxury",
+        "name": "法式老钱名媛风",
+        "subtitle": "羊绒浅驼与月白 · 显贵松弛感",
+        "tag": "质感显贵",
+        "palette": [
+          {
+            "name": "羊绒暖驼",
+            "hex": "#BFA07A",
+            "role": "大衣/主件"
+          },
+          {
+            "name": "象牙奶白",
+            "hex": "#FDFBF7",
+            "role": "内搭针织"
+          },
+          {
+            "name": "复古深咖",
+            "hex": "#4A3528",
+            "role": "下装/腰带"
+          },
+          {
+            "name": "珍珠霜灰",
+            "hex": "#E2DFDA",
+            "role": "层次辅助"
+          }
+        ]
+      },
+      {
+        "id": "dunhuang_gold_vermilion",
+        "category": "oriental",
+        "name": "敦煌飞天赤金青",
+        "subtitle": "壁画朱砂与石青矿物 · 千年璀璨",
+        "tag": "国潮重彩",
+        "palette": [
+          {
+            "name": "壁画朱砂",
+            "hex": "#C13B2A",
+            "role": "主视觉大件"
+          },
+          {
+            "name": "矿物石青",
+            "hex": "#225B74",
+            "role": "对比下装"
+          },
+          {
+            "name": "泥金赤黄",
+            "hex": "#DFA343",
+            "role": "刺绣点缀"
+          },
+          {
+            "name": "莫高窟土褐",
+            "hex": "#583F30",
+            "role": "轮廓收边"
+          }
+        ]
+      },
+      {
+        "id": "forest_sage",
+        "category": "outdoor",
+        "name": "清冷松弛绿意",
+        "subtitle": "鼠尾草与橄榄灰 · 自然治愈",
+        "tag": "森系治愈",
+        "palette": [
+          {
+            "name": "松针墨绿",
+            "hex": "#3B5249",
+            "role": "外件"
+          },
+          {
+            "name": "鼠尾草绿",
+            "hex": "#8F9E8B",
+            "role": "主装"
+          },
+          {
+            "name": "橄榄金黄",
+            "hex": "#A39867",
+            "role": "次装"
+          },
+          {
+            "name": "亚麻淡米",
+            "hex": "#E5DFD3",
+            "role": "打底"
+          }
+        ]
+      },
+      {
+        "id": "monochrome_high",
+        "category": "avant_garde",
+        "name": "极简黑白灰冷淡",
+        "subtitle": "黑白灰阶极致反差 · 现代大牌",
+        "tag": "大牌先锋",
+        "palette": [
+          {
+            "name": "极夜黑",
+            "hex": "#09090B",
+            "role": "深重部分"
+          },
+          {
+            "name": "石墨中灰",
+            "hex": "#52525B",
+            "role": "主结构"
+          },
+          {
+            "name": "冷杉浅灰",
+            "hex": "#A1A1AA",
+            "role": "过渡色"
+          },
+          {
+            "name": "哑光亮白",
+            "hex": "#FFFFFF",
+            "role": "高光对比"
+          }
+        ]
+      }
+    ],
+    "THEME_CATEGORIES": [
+      {
+        "id": "all",
+        "name": "全部风格"
+      },
+      {
+        "id": "autumn_winter",
+        "name": "🍂 秋冬暖调"
+      },
+      {
+        "id": "luxury",
+        "name": "💎 高级静奢"
+      },
+      {
+        "id": "spring_summer",
+        "name": "🌸 春夏清新"
+      },
+      {
+        "id": "oriental",
+        "name": "🏮 东方国韵"
+      },
+      {
+        "id": "outdoor",
+        "name": "🌲 自然山系"
+      },
+      {
+        "id": "avant_garde",
+        "name": "⚡ 先锋潮流"
+      }
+    ]
+  },
+  "sizeCharts": {
+    "常规女装": {
+      "base": "S",
+      "sizes": [
+        "XXS",
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL",
+        "XXL"
+      ]
+    },
+    "大码女装": {
+      "base": "1XL",
+      "sizes": [
+        "0XL",
+        "1XL",
+        "2XL",
+        "3XL",
+        "4XL",
+        "5XL",
+        "6XL",
+        "7XL",
+        "8XL",
+        "9XL"
+      ]
+    },
+    "Petite 女装": {
+      "base": "Petite XS",
+      "sizes": [
+        "Petite XXS",
+        "Petite XS",
+        "Petite S",
+        "Petite M",
+        "Petite L"
+      ]
+    },
+    "AsianFit 亚洲码": {
+      "base": "Asian M",
+      "sizes": [
+        "Asian S",
+        "Asian M",
+        "Asian L",
+        "Asian XL",
+        "Asian XXL"
+      ]
+    },
+    "Plus 大码": {
+      "base": "Plus 1XL",
+      "sizes": [
+        "Plus 1XL",
+        "Plus 2XL",
+        "Plus 3XL",
+        "Plus 4XL",
+        "Plus 5XL",
+        "Plus 6XL"
+      ]
+    },
+    "女装牛仔裤": {
+      "base": "27",
+      "sizes": [
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+        "31",
+        "32",
+        "33"
+      ]
+    }
+  },
+  "easePresets": {
+    "合体": {
+      "bust": "4",
+      "waist": "2",
+      "hip": "4",
+      "shoulder": "0"
+    },
+    "常规": {
+      "bust": "8",
+      "waist": "6",
+      "hip": "6",
+      "shoulder": "1"
+    },
+    "宽松": {
+      "bust": "16",
+      "waist": "12",
+      "hip": "12",
+      "shoulder": "3"
+    }
+  }
+}

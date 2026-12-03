@@ -1,0 +1,1402 @@
+[
+  {
+    "id": "revision",
+    "inputs": [
+      {
+        "id": "refImage",
+        "label": "原款参考图",
+        "required": true,
+        "hint": "支持图片上传；原图是结构与材质基础"
+      },
+      {
+        "id": "styleImage",
+        "label": "款式参考图",
+        "required": false,
+        "hint": "上传参考图时仅借用版型、比例与结构"
+      },
+      {
+        "id": "materialImage",
+        "label": "固定面料参考图",
+        "required": false,
+        "hint": "从面料图提取底色、纹样与织物质感；版型取自款式参考图或原款"
+      }
+    ],
+    "fields": [
+      {
+        "id": "silhouetteSource",
+        "label": "款式来源",
+        "type": "select",
+        "options": [
+          "原有自动改款",
+          "上传参考图"
+        ],
+        "defaultValue": "原有自动改款"
+      },
+      {
+        "id": "creativePrompt",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": "",
+        "hint": "局部版型、风格或工艺要求"
+      }
+    ],
+    "modes": [
+      {
+        "id": "color",
+        "label": "奢侈品色系变色"
+      },
+      {
+        "id": "elements",
+        "label": "材质感知加元素"
+      },
+      {
+        "id": "silhouette",
+        "label": "材质锁定改款式"
+      },
+      {
+        "id": "creative",
+        "label": "商业脑暴模式"
+      }
+    ]
+  },
+  {
+    "id": "knit",
+    "inputs": [
+      {
+        "id": "refImage",
+        "label": "原款参考图",
+        "required": true
+      },
+      {
+        "id": "styleImage",
+        "label": "款式参考图",
+        "required": false
+      },
+      {
+        "id": "materialImage",
+        "label": "材质参考图",
+        "required": false,
+        "hint": "提供纱线/组织/厚度与垂感"
+      }
+    ],
+    "fields": [
+      {
+        "id": "silhouetteSource",
+        "label": "版型来源",
+        "type": "select",
+        "options": [
+          "预设款式",
+          "上传参考图"
+        ],
+        "defaultValue": "预设款式"
+      },
+      {
+        "id": "creativePrompt",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ],
+    "modes": [
+      {
+        "id": "color",
+        "label": "奢侈品色系变色"
+      },
+      {
+        "id": "elements",
+        "label": "材质感知加元素"
+      },
+      {
+        "id": "silhouette",
+        "label": "材质锁定改款式"
+      },
+      {
+        "id": "creative",
+        "label": "商业脑暴模式"
+      }
+    ]
+  },
+  {
+    "id": "sketch",
+    "inputs": [
+      {
+        "id": "sketch",
+        "label": "手绘设计稿",
+        "required": true,
+        "hint": "款式结构唯一依据"
+      },
+      {
+        "id": "reference",
+        "label": "面料/款式参考图",
+        "required": true,
+        "hint": "材质特征参考"
+      }
+    ],
+    "fields": [
+      {
+        "id": "sketchView",
+        "label": "手绘结构",
+        "type": "select",
+        "options": [
+          "半幅前片 · 对称补全",
+          "完整设计 · 按原稿",
+          "自动判断"
+        ],
+        "defaultValue": "半幅前片 · 对称补全"
+      },
+      {
+        "id": "referenceSubject",
+        "label": "参考主体",
+        "type": "select",
+        "options": [
+          "只取上装",
+          "只取下装",
+          "只取裙装",
+          "面料特写",
+          "匹配手绘品类"
+        ],
+        "defaultValue": "只取上装"
+      },
+      {
+        "id": "materialSource",
+        "label": "材质来源",
+        "type": "select",
+        "options": [
+          "参考图",
+          "手绘稿",
+          "自定义"
+        ],
+        "defaultValue": "参考图"
+      },
+      {
+        "id": "patternSource",
+        "label": "花纹来源",
+        "type": "select",
+        "options": [
+          "参考图",
+          "手绘稿",
+          "无花纹",
+          "自定义"
+        ],
+        "defaultValue": "参考图"
+      },
+      {
+        "id": "colorSource",
+        "label": "配色来源",
+        "type": "select",
+        "options": [
+          "参考图",
+          "手绘稿",
+          "自定义"
+        ],
+        "defaultValue": "参考图"
+      },
+      {
+        "id": "materialStrength",
+        "label": "材质融合程度",
+        "type": "select",
+        "options": [
+          "轻度借鉴",
+          "自然融合",
+          "尽量还原"
+        ],
+        "defaultValue": "自然融合"
+      },
+      {
+        "id": "materialDetail",
+        "label": "自定义材质",
+        "type": "textarea",
+        "defaultValue": "",
+        "required": true
+      },
+      {
+        "id": "patternStrength",
+        "label": "花纹融合程度",
+        "type": "select",
+        "options": [
+          "轻度借鉴",
+          "自然融合",
+          "尽量还原"
+        ],
+        "defaultValue": "自然融合"
+      },
+      {
+        "id": "patternDetail",
+        "label": "自定义花纹",
+        "type": "textarea",
+        "defaultValue": "",
+        "required": true
+      },
+      {
+        "id": "colorStrength",
+        "label": "配色融合程度",
+        "type": "select",
+        "options": [
+          "轻度借鉴",
+          "自然融合",
+          "尽量还原"
+        ],
+        "defaultValue": "自然融合"
+      },
+      {
+        "id": "colorDetail",
+        "label": "自定义配色",
+        "type": "textarea",
+        "defaultValue": "",
+        "required": true
+      },
+      {
+        "id": "patternScale",
+        "label": "花纹尺度",
+        "type": "select",
+        "options": [
+          "原始尺度",
+          "缩小花纹",
+          "放大花纹"
+        ],
+        "defaultValue": "原始尺度"
+      },
+      {
+        "id": "garmentLength",
+        "label": "衣长（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": true,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "garmentChest",
+        "label": "胸围（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": true,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "garmentShoulder",
+        "label": "肩宽（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": false,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "garmentWaist",
+        "label": "腰围（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": false,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "garmentSleeve",
+        "label": "袖长（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": false,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "garmentHem",
+        "label": "下摆围（cm）",
+        "type": "number",
+        "defaultValue": "",
+        "min": 0.1,
+        "max": 500,
+        "required": false,
+        "hint": "成衣测量值；围度为整圈"
+      },
+      {
+        "id": "presentation",
+        "label": "呈现方式",
+        "type": "select",
+        "options": [
+          "白底成衣 · 正面",
+          "模特上身 · 正面"
+        ],
+        "defaultValue": "白底成衣 · 正面"
+      },
+      {
+        "id": "notes",
+        "label": "补充说明",
+        "type": "text",
+        "defaultValue": ""
+      }
+    ]
+  },
+  {
+    "id": "recolor",
+    "inputs": [
+      {
+        "id": "originalImage",
+        "label": "原款图片",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "id": "targetScope",
+        "label": "换色部位",
+        "type": "select",
+        "options": [
+          "上装 / 主体",
+          "整套衣物",
+          "仅下装"
+        ],
+        "defaultValue": "上装 / 主体"
+      },
+      {
+        "id": "colorStrategy",
+        "label": "换色策略",
+        "type": "select",
+        "options": [
+          "保留花纹",
+          "协调双色",
+          "整体纯色"
+        ],
+        "defaultValue": "保留花纹"
+      },
+      {
+        "id": "useToneOverride",
+        "label": "本次覆盖协调双色",
+        "type": "toggle",
+        "defaultValue": false
+      },
+      {
+        "id": "deepTone",
+        "label": "本次深色",
+        "type": "color",
+        "defaultValue": "#243D36"
+      },
+      {
+        "id": "lightTone",
+        "label": "本次浅色",
+        "type": "color",
+        "defaultValue": "#E1DDD2"
+      },
+      {
+        "id": "customPrompt",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ],
+    "modes": [
+      {
+        "id": "family",
+        "label": "色系选色"
+      },
+      {
+        "id": "smart",
+        "label": "组合搭配"
+      },
+      {
+        "id": "manual",
+        "label": "吸管自定义"
+      }
+    ]
+  },
+  {
+    "id": "elements",
+    "inputs": [
+      {
+        "id": "originalImage",
+        "label": "服装原图",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "id": "inputText",
+        "label": "设计想法",
+        "type": "textarea",
+        "defaultValue": "",
+        "hint": "描述想添加的服装元素"
+      },
+      {
+        "id": "anchorMode",
+        "label": "创作基准",
+        "type": "select",
+        "options": [
+          "当前版本",
+          "回到原稿"
+        ],
+        "defaultValue": "当前版本"
+      },
+      {
+        "id": "suggestions",
+        "label": "专属工艺灵感",
+        "type": "multiselect",
+        "options": [],
+        "defaultValue": "",
+        "hint": "分析后提供6条建议供点选"
+      }
+    ]
+  },
+  {
+    "id": "region",
+    "inputs": [
+      {
+        "id": "image",
+        "label": "款式图",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "id": "annotations",
+        "label": "框选批注",
+        "type": "text",
+        "defaultValue": "",
+        "hint": "在图片画布上拖拽创建一个或多个修改区域"
+      }
+    ]
+  },
+  {
+    "id": "swatch",
+    "inputs": [
+      {
+        "id": "yarns",
+        "label": "纱线图片",
+        "required": true,
+        "multiple": true,
+        "hint": "上传1–6种纱线，可分别填写规格"
+      }
+    ],
+    "fields": [
+      {
+        "id": "sampleSize",
+        "label": "小样尺寸",
+        "type": "select",
+        "options": [
+          "10×10cm",
+          "20×20cm",
+          "30×30cm"
+        ],
+        "defaultValue": "20×20cm"
+      },
+      {
+        "id": "gauge",
+        "label": "针织粗细",
+        "type": "select",
+        "options": [
+          "自动探索",
+          "粗针",
+          "细针"
+        ],
+        "defaultValue": "自动探索"
+      },
+      {
+        "id": "stitches",
+        "label": "针法/组织",
+        "type": "multiselect",
+        "options": [
+          "平针",
+          "1×1 罗纹",
+          "2×2 罗纹",
+          "桂花针",
+          "绞花"
+        ],
+        "defaultValue": "平针,1×1 罗纹,2×2 罗纹,桂花针,绞花"
+      },
+      {
+        "id": "mix",
+        "label": "配纱方式",
+        "type": "select",
+        "options": [
+          "自动探索 · 单纱 / 并织 / 条纹",
+          "仅单纱",
+          "仅多纱 · 并织 / 条纹"
+        ],
+        "defaultValue": "自动探索 · 单纱 / 并织 / 条纹"
+      },
+      {
+        "id": "notes",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ]
+  },
+  {
+    "id": "tryon",
+    "inputs": [
+      {
+        "id": "garment",
+        "label": "款式图",
+        "required": true
+      },
+      {
+        "id": "swatch",
+        "label": "面料小样",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "id": "swatchSize",
+        "label": "小样尺寸",
+        "type": "select",
+        "options": [
+          "10×10cm",
+          "20×20cm",
+          "30×30cm"
+        ],
+        "defaultValue": "20×20cm"
+      },
+      {
+        "id": "scope",
+        "label": "应用部位",
+        "type": "select",
+        "options": [
+          "整件服装",
+          "衣身",
+          "袖子",
+          "领口与门襟",
+          "指定部位"
+        ],
+        "defaultValue": "整件服装"
+      },
+      {
+        "id": "customScope",
+        "label": "指定部位",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "scale",
+        "label": "花型比例",
+        "type": "range",
+        "defaultValue": 100,
+        "min": 50,
+        "max": 200
+      },
+      {
+        "id": "direction",
+        "label": "纹理方向",
+        "type": "select",
+        "options": [
+          "按小样原方向",
+          "纵向",
+          "横向",
+          "斜向 45°"
+        ],
+        "defaultValue": "按小样原方向"
+      },
+      {
+        "id": "color",
+        "label": "面料配色",
+        "type": "select",
+        "options": [
+          "使用面料原色",
+          "保留款图配色"
+        ],
+        "defaultValue": "使用面料原色"
+      },
+      {
+        "id": "drape",
+        "label": "面料垂感",
+        "type": "select",
+        "options": [
+          "跟随面料质感",
+          "柔软垂顺",
+          "挺括有型"
+        ],
+        "defaultValue": "跟随面料质感"
+      },
+      {
+        "id": "presentation",
+        "label": "展示方式",
+        "type": "select",
+        "options": [
+          "白底成衣",
+          "保留原图展示",
+          "模特上身"
+        ],
+        "defaultValue": "白底成衣"
+      },
+      {
+        "id": "notes",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ]
+  },
+  {
+    "id": "white",
+    "inputs": [
+      {
+        "id": "garmentPhoto",
+        "label": "服装照片",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "id": "background",
+        "label": "背景风格",
+        "type": "select",
+        "options": [
+          "纯净白底",
+          "经典冷灰",
+          "高级杏色"
+        ],
+        "defaultValue": "纯净白底"
+      },
+      {
+        "id": "brightness",
+        "label": "画面亮度",
+        "type": "range",
+        "defaultValue": 100,
+        "min": 50,
+        "max": 150
+      },
+      {
+        "id": "optimizePage",
+        "label": "页面布局优化",
+        "type": "toggle",
+        "defaultValue": true
+      },
+      {
+        "id": "removeWatermark",
+        "label": "去除图片水印",
+        "type": "toggle",
+        "defaultValue": true
+      },
+      {
+        "id": "enhanceDetails",
+        "label": "增强面料细节",
+        "type": "toggle",
+        "defaultValue": true
+      }
+    ]
+  },
+  {
+    "id": "photo",
+    "inputs": [
+      {
+        "id": "front",
+        "label": "正面参考",
+        "required": false
+      },
+      {
+        "id": "back",
+        "label": "背面参考",
+        "required": false
+      },
+      {
+        "id": "detail",
+        "label": "细节参考",
+        "required": false
+      }
+    ],
+    "fields": [
+      {
+        "id": "detailType",
+        "label": "细节位置",
+        "type": "select",
+        "options": [
+          "领口",
+          "袖口",
+          "下摆",
+          "面料"
+        ],
+        "defaultValue": "面料"
+      },
+      {
+        "id": "views",
+        "label": "补图视角",
+        "type": "text",
+        "defaultValue": "正面,背面,领口,面料",
+        "hint": "选择正面、背面、侧面或细节视角"
+      },
+      {
+        "id": "background",
+        "label": "背景",
+        "type": "select",
+        "options": [
+          "纯白",
+          "浅灰",
+          "沿用参考"
+        ],
+        "defaultValue": "纯白"
+      },
+      {
+        "id": "ratio",
+        "label": "画幅",
+        "type": "select",
+        "options": [
+          "3:4",
+          "1:1",
+          "4:3"
+        ],
+        "defaultValue": "3:4"
+      },
+      {
+        "id": "notes",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ]
+  },
+  {
+    "id": "look",
+    "inputs": [
+      {
+        "id": "garmentFront",
+        "label": "服装正面",
+        "required": true
+      },
+      {
+        "id": "garmentBack",
+        "label": "服装背面",
+        "required": false
+      },
+      {
+        "id": "garmentDetail",
+        "label": "服装细节",
+        "required": false
+      },
+      {
+        "id": "modelImage",
+        "label": "模特参考图",
+        "required": false
+      },
+      {
+        "id": "sceneImage",
+        "label": "场景参考图",
+        "required": false
+      }
+    ],
+    "fields": [
+      {
+        "id": "modelType",
+        "label": "模特类型",
+        "type": "select",
+        "options": [
+          "超模脸",
+          "标准身材",
+          "大码1XL",
+          "大码2XL",
+          "娇小身材"
+        ],
+        "defaultValue": "超模脸"
+      },
+      {
+        "id": "modelMode",
+        "label": "模特来源",
+        "type": "select",
+        "options": [
+          "预设模特",
+          "参考人物"
+        ],
+        "defaultValue": "预设模特"
+      },
+      {
+        "id": "sceneMode",
+        "label": "场景来源",
+        "type": "select",
+        "options": [
+          "预设场景",
+          "参考场景"
+        ],
+        "defaultValue": "预设场景"
+      },
+      {
+        "id": "poseSource",
+        "label": "姿态来源",
+        "type": "select",
+        "options": [
+          "指定姿态",
+          "保持参考人物原姿势"
+        ],
+        "defaultValue": "指定姿态"
+      },
+      {
+        "id": "scene",
+        "label": "场景",
+        "type": "select",
+        "options": [
+          "纯白摄影棚",
+          "极简灰棚",
+          "巴黎街头",
+          "北欧森林",
+          "现代办公",
+          "豪华室内",
+          "极简海滩",
+          "极简几何展台",
+          "街头咖啡馆",
+          "现代温馨家居",
+          "赛博霓线街头",
+          "当代艺术画廊",
+          "旷野无垠沙丘",
+          "热效植物温室",
+          "欧洲复古庄园",
+          "纯净天空之镜",
+          "高反差色彩棚"
+        ],
+        "defaultValue": "纯白摄影棚"
+      },
+      {
+        "id": "time",
+        "label": "时段",
+        "type": "select",
+        "options": [
+          "早上",
+          "中午",
+          "傍晚",
+          "晚上"
+        ],
+        "defaultValue": "中午"
+      },
+      {
+        "id": "lighting",
+        "label": "布光",
+        "type": "select",
+        "options": [
+          "全局光",
+          "均匀柔光",
+          "电影感光影",
+          "黄金时刻",
+          "伦勃朗光",
+          "Y2K硬闪光灯"
+        ],
+        "defaultValue": "全局光"
+      },
+      {
+        "id": "pose",
+        "label": "姿态",
+        "type": "select",
+        "options": [
+          "站立",
+          "自信地行走",
+          "双手叉腰",
+          "优雅地坐着",
+          "靠墙站立",
+          "转身回头凝视",
+          "双手插兜",
+          "双臂交叉",
+          "朝镜头走来",
+          "背对镜头走开",
+          "整理衣物",
+          "看手机",
+          "伸展双臂",
+          "优雅地舞蹈",
+          "动态奔跑",
+          "欢快跳跃",
+          "坐在台阶上",
+          "躺在草地上",
+          "跪下",
+          "蹲着",
+          "身体前倾",
+          "歪头",
+          "举起一只手",
+          "指向某处",
+          "拍手",
+          "端着咖啡杯",
+          "系鞋带",
+          "棚拍分腿力量站姿",
+          "棚拍叉腰仰头",
+          "棚拍坐凳翘腿",
+          "棚拍单臂举过头顶",
+          "棚拍斜靠道具桌",
+          "棚拍侧脸凝视远方",
+          "棚拍手部靠近面部",
+          "棚拍对位站姿手撩发",
+          "棚拍单膝跪地手臂伸展"
+        ],
+        "defaultValue": "站立"
+      },
+      {
+        "id": "expression",
+        "label": "表情",
+        "type": "select",
+        "options": [
+          "自然微笑",
+          "自信微笑",
+          "温柔微笑",
+          "俏皮微笑",
+          "严肃表情",
+          "沉思表情",
+          "惊讶表情",
+          "开心愉悦",
+          "平静安详",
+          "梦幻眼神",
+          "深情注视",
+          "害羞微笑",
+          "开怀大笑",
+          "微微撇嘴",
+          "冷酷高冷",
+          "温暖友善",
+          "优雅端庄",
+          "好奇表情"
+        ],
+        "defaultValue": "自然微笑"
+      },
+      {
+        "id": "accessories",
+        "label": "搭配配饰",
+        "type": "multiselect",
+        "options": [
+          "瑜伽裤",
+          "西裤",
+          "牛仔裤",
+          "短裤",
+          "休闲裤",
+          "白色短袖T恤",
+          "白色长袖体恤",
+          "衬衫",
+          "短袖套头",
+          "长袖套头",
+          "运动鞋",
+          "拖鞋",
+          "高跟鞋",
+          "靴子",
+          "凉鞋",
+          "大檐帽",
+          "棒球帽",
+          "渔夫帽",
+          "毛线帽",
+          "墨镜",
+          "耳环",
+          "金项链",
+          "银项链",
+          "珍珠项链",
+          "戒指"
+        ],
+        "defaultValue": "",
+        "hint": "可按配饰分类多选"
+      },
+      {
+        "id": "aspectRatio",
+        "label": "画幅比例",
+        "type": "select",
+        "options": [
+          "3:4",
+          "1:1",
+          "9:16",
+          "16:9",
+          "4:5",
+          "2:3",
+          "4:3",
+          "5:4",
+          "1:2"
+        ],
+        "defaultValue": "3:4"
+      },
+      {
+        "id": "composition",
+        "label": "构图",
+        "type": "select",
+        "options": [
+          "全身",
+          "半身"
+        ],
+        "defaultValue": "全身"
+      },
+      {
+        "id": "dof",
+        "label": "景深",
+        "type": "select",
+        "options": [
+          "无背景虚化",
+          "自然虚化",
+          "背景虚化"
+        ],
+        "defaultValue": "自然虚化"
+      },
+      {
+        "id": "lookbookPreset",
+        "label": "Lookbook方案",
+        "type": "select",
+        "options": [
+          "电商标准 4 姿态组图",
+          "秀场走秀 3 姿态组图",
+          "时尚大片 4 姿态组图",
+          "都市通勤 4 姿态组图",
+          "松弛日常 4 姿态组图",
+          "服装展示 4 姿态组图",
+          "动感活力 4 姿态组图",
+          "优雅气质 4 姿态组图"
+        ],
+        "defaultValue": "电商标准 4 姿态组图"
+      },
+      {
+        "id": "notes",
+        "label": "指令重绘",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ],
+    "modes": [
+      {
+        "id": "single",
+        "label": "单张图片"
+      },
+      {
+        "id": "lookbook",
+        "label": "Lookbook 套图"
+      }
+    ]
+  },
+  {
+    "id": "outfit",
+    "inputs": [
+      {
+        "id": "source",
+        "label": "原始单品",
+        "required": true,
+        "hint": "JPG/PNG/WebP，最大10MB"
+      }
+    ],
+    "fields": [
+      {
+        "id": "sourceCategory",
+        "label": "原款品类",
+        "type": "select",
+        "options": [
+          "上装",
+          "下装",
+          "连衣裙",
+          "外套"
+        ],
+        "defaultValue": "上装"
+      },
+      {
+        "id": "style",
+        "label": "风格",
+        "type": "select",
+        "options": [
+          "通勤简约",
+          "休闲日常",
+          "法式优雅",
+          "轻户外",
+          "新中式",
+          "甜美浪漫",
+          "街头潮流"
+        ],
+        "defaultValue": "通勤简约"
+      },
+      {
+        "id": "season",
+        "label": "季节",
+        "type": "select",
+        "options": [
+          "春秋",
+          "夏季",
+          "冬季",
+          "四季"
+        ],
+        "defaultValue": "春秋"
+      },
+      {
+        "id": "targets",
+        "label": "目标品类",
+        "type": "multiselect",
+        "options": [
+          "短袖上衣",
+          "衬衫",
+          "针织衫",
+          "外套",
+          "长裤",
+          "短裤",
+          "半裙",
+          "连衣裙"
+        ],
+        "defaultValue": "长裤",
+        "required": true
+      },
+      {
+        "id": "presentation",
+        "label": "呈现方式",
+        "type": "select",
+        "options": [
+          "白底成衣",
+          "模特上身"
+        ],
+        "defaultValue": "白底成衣"
+      },
+      {
+        "id": "strength",
+        "label": "延展幅度",
+        "type": "select",
+        "options": [
+          "轻度延展",
+          "适度延展",
+          "大胆延展"
+        ],
+        "defaultValue": "适度延展"
+      },
+      {
+        "id": "backgroundTheme",
+        "label": "背景与场景",
+        "type": "select",
+        "options": [
+          "默认白底",
+          "海岛度假",
+          "海边日落",
+          "法式街区",
+          "城市通勤",
+          "咖啡馆日常",
+          "花园田园",
+          "山野户外",
+          "新中式庭院",
+          "复古室内",
+          "轻奢酒店",
+          "节日派对",
+          "自定义"
+        ],
+        "defaultValue": "默认白底"
+      },
+      {
+        "id": "backgroundMode",
+        "label": "应用方式",
+        "type": "select",
+        "options": [
+          "场景背景",
+          "白底点缀"
+        ],
+        "defaultValue": "场景背景"
+      },
+      {
+        "id": "backgroundDensity",
+        "label": "点缀程度",
+        "type": "select",
+        "options": [
+          "轻点缀",
+          "适中",
+          "丰富"
+        ],
+        "defaultValue": "轻点缀"
+      },
+      {
+        "id": "backgroundNotes",
+        "label": "自定义背景要求",
+        "type": "textarea",
+        "defaultValue": "",
+        "required": true
+      },
+      {
+        "id": "locks",
+        "label": "延续原款",
+        "type": "multiselect",
+        "options": [
+          "配色",
+          "材质",
+          "图案",
+          "设计元素"
+        ],
+        "defaultValue": "配色,材质,设计元素"
+      },
+      {
+        "id": "notes",
+        "label": "补充要求",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ],
+    "modes": [
+      {
+        "id": "outfit",
+        "label": "成套搭配"
+      },
+      {
+        "id": "series",
+        "label": "系列扩款"
+      }
+    ]
+  },
+  {
+    "id": "production",
+    "inputs": [
+      {
+        "id": "image",
+        "label": "衣服正面",
+        "required": true
+      },
+      {
+        "id": "back",
+        "label": "背面 / 补充图",
+        "required": false
+      }
+    ],
+    "fields": [
+      {
+        "id": "code",
+        "label": "款号",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "name",
+        "label": "款名",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "category",
+        "label": "款式类型",
+        "type": "select",
+        "options": [
+          "上装",
+          "外套",
+          "连衣裙",
+          "半裙",
+          "裤装"
+        ],
+        "defaultValue": "上装"
+      },
+      {
+        "id": "fit",
+        "label": "版型",
+        "type": "select",
+        "options": [
+          "合体",
+          "常规",
+          "宽松"
+        ],
+        "defaultValue": "常规"
+      },
+      {
+        "id": "sleeve",
+        "label": "袖长类型",
+        "type": "select",
+        "options": [
+          "无袖",
+          "短袖",
+          "长袖"
+        ],
+        "defaultValue": "长袖"
+      },
+      {
+        "id": "length",
+        "label": "长度类型",
+        "type": "select",
+        "options": [
+          "短款",
+          "常规长度",
+          "长款"
+        ],
+        "defaultValue": "常规长度"
+      },
+      {
+        "id": "chartId",
+        "label": "净人体尺寸系列",
+        "type": "select",
+        "options": [
+          "常规女装",
+          "大码女装",
+          "Petite 女装",
+          "AsianFit 亚洲码",
+          "Plus 大码",
+          "女装牛仔裤"
+        ],
+        "defaultValue": "常规女装"
+      },
+      {
+        "id": "sizes",
+        "label": "尺码",
+        "type": "text",
+        "defaultValue": "S"
+      },
+      {
+        "id": "referenceHeight",
+        "label": "缺省参考身高 / cm",
+        "type": "number",
+        "defaultValue": 165,
+        "min": 100,
+        "max": 220
+      },
+      {
+        "id": "bustEase",
+        "label": "胸围松量 / cm",
+        "type": "number",
+        "defaultValue": 8,
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "waistEase",
+        "label": "腰围松量 / cm",
+        "type": "number",
+        "defaultValue": 6,
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "hipEase",
+        "label": "臀围松量 / cm",
+        "type": "number",
+        "defaultValue": 6,
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "shoulderEase",
+        "label": "肩宽增量 / cm",
+        "type": "number",
+        "defaultValue": 1,
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "customer",
+        "label": "客户",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "contact",
+        "label": "联系方式",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "colors",
+        "label": "颜色",
+        "type": "text",
+        "defaultValue": ""
+      },
+      {
+        "id": "material",
+        "label": "面料要求",
+        "type": "textarea",
+        "defaultValue": ""
+      },
+      {
+        "id": "craft",
+        "label": "工艺要求",
+        "type": "textarea",
+        "defaultValue": ""
+      },
+      {
+        "id": "notes",
+        "label": "补充说明",
+        "type": "textarea",
+        "defaultValue": ""
+      }
+    ],
+    "modes": [
+      {
+        "id": "production",
+        "label": "生产单"
+      },
+      {
+        "id": "order",
+        "label": "制作订单"
+      }
+    ]
+  }
+]

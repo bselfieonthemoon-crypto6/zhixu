@@ -1,0 +1,63 @@
+name: zhixu_studio
+description: 织序服装创作工作台
+publish_to: none
+version: 1.1.0+2
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+  http: ^1.6.0
+  path_provider: ^2.1.6
+  web: ^1.1.2
+  collection: ^1.19.1
+  crypto: ^3.0.7
+  archive: ^4.7.1
+  image: ^4.3.0
+  mime: ^2.0.0
+  uuid: ^4.5.2
+  file_selector: ^1.1.0
+  file_saver: ^0.7.0
+  flutter_secure_storage: ^10.0.0
+  shared_preferences: ^2.5.4
+  qr_flutter: ^4.1.0
+  url_launcher: ^6.3.2
+  desktop_drop: ^0.8.4
+  pdf: ^3.13.1
+  flutter_svg: ^2.5.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/zhixu-mark.png
+    - assets/icons/account/
+    - assets/icons/gallery-folder.png
+    - assets/workbench/
+    - assets/sketch_library/colors.json
+
+    - assets/fonts/Bricolage-OFL.txt
+    - assets/fonts/ClientRounded-LICENSE.txt
+    - assets/fonts/Noto-OFL.txt
+    - assets/fonts/ProductionSans.ttf
+  fonts:
+    - family: Bricolage
+      fonts:
+        - asset: assets/fonts/Bricolage.ttf
+    - family: Studio Sans
+      fonts:
+        - asset: assets/fonts/StudioSans.ttf
+    - family: Gen Jyuu Gothic
+      fonts:
+        - asset: assets/fonts/JyuuUI-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/JyuuUI-Bold.ttf
+          weight: 700
+    - family: Rounded SC Supplement
+      fonts:
+        - asset: assets/fonts/RoundedSCFallback-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/RoundedSCFallback-Bold.ttf
+          weight: 700

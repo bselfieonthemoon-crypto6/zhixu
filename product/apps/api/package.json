@@ -1,0 +1,31 @@
+{
+  "name": "@zhixu/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "bootstrap": "tsx src/bootstrap.ts",
+    "migrate": "tsx src/migrate.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^11.1.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@zhixu/contracts": "*",
+    "@zhixu/db": "*",
+    "@zhixu/providers-server": "*",
+    "@zhixu/workflows-server": "*",
+    "fastify": "^5.6.1",
+    "nodemailer": "^10.2.1",
+    "otpauth": "^9.4.1",
+    "sharp": "^0.35.5",
+    "tsx": "^4.20.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2"
+  }
+}

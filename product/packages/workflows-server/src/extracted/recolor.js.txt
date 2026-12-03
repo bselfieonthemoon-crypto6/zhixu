@@ -1,0 +1,934 @@
+const apiKey = ""; // Provided by execution environment
+const rgbToHex = (r, g, b) => {
+    return "#" + (1 << 24 | r << 16 | g << 8 | b).toString(16).slice(1).padStart(6, '0');
+};
+const hexToRgb = (hex) => {
+    let c = hex.replace('#', '');
+    if (c.length === 3)
+        c = c.split('').map(x => x + x).join('');
+    const num = parseInt(c, 16);
+    return {
+        r: (num >> 16) & 255,
+        g: (num >> 8) & 255,
+        b: num & 255
+    };
+};
+const buildTwoTonePalette = (hex) => {
+    const { r, g, b } = hexToRgb(hex);
+    const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    const lighten = (value) => Math.round(value + (255 - value) * 0.72);
+    const darken = (value) => Math.round(value * 0.35);
+    return luminance < 0.55
+        ? { dark: hex, light: rgbToHex(lighten(r), lighten(g), lighten(b)) }
+        : { dark: rgbToHex(darken(r), darken(g), darken(b)), light: hex };
+};
+const resolveTwoTonePalette = (hex, override) => {
+    const automatic = buildTwoTonePalette(hex);
+    return override?.sourceHex === hex ? { dark: override.dark, light: override.light } : automatic;
+};
+const COLOR_FAMILIES = [
+    {
+        id: 'brown_earth',
+        name: '大地棕咖色系',
+        shortName: '大地棕咖',
+        icon: '🤎',
+        tagline: '秋冬质感 · 美拉德温润色阶',
+        accentColor: 'from-amber-700 to-amber-900',
+        colors: [
+            { id: 'c_espresso', name: '重焙浓缩深黑咖', hex: '#2A1A14', depth: '深浓', vibe: '炭焙深沉 · 极简冷感显瘦', tag: '经典黑咖' },
+            { id: 'c_chestnut', name: '熟板栗暖深褐', hex: '#4A2E20', depth: '深浓', vibe: '冬日温润 · 醇厚复古毛呢感', tag: '热卖深褐' },
+            { id: 'c_caramel', name: '焦糖美拉德红棕', hex: '#7A3828', depth: '中深', vibe: '暖烘焦糖 · 质感显白女王色', tag: '爆款美拉德' },
+            { id: 'c_toffee', name: '太妃糖琥珀暖咖', hex: '#9C5B32', depth: '中度', vibe: '丝滑浓郁 · 针织羊毛高级感', tag: '经典咖色' },
+            { id: 'c_camel', name: '法式羊绒暖驼色', hex: '#BFA07A', depth: '中浅', vibe: '老钱松弛 · 优雅知性温润感', tag: '法式老钱' },
+            { id: 'c_cinnamon', name: '肉桂烤奶奶茶色', hex: '#C89E7C', depth: '中浅', vibe: '日杂柔光 · 随性自洽通勤色', tag: '知性奶茶' },
+            { id: 'c_latte', name: '烘焙生椰燕麦浅咖', hex: '#D9C4B0', depth: '轻浅', vibe: '柔和透气 · 松弛天然织物质感', tag: '天然原色' },
+            { id: 'c_raw_oat', name: '原色原麦羊毛米白', hex: '#EDE4D6', depth: '高明度', vibe: '无染色质朴 · 慵懒高级呼吸感', tag: '纯净原麦' }
+        ]
+    },
+    {
+        id: 'blue_indigo',
+        name: '蓝调静谧色系',
+        shortName: '静谧蓝调',
+        icon: '💙',
+        tagline: '清冷沉静 · 从原牛深蓝到冰川透蓝',
+        accentColor: 'from-blue-700 to-indigo-900',
+        colors: [
+            { id: 'c_navy_deep', name: '深渊皇家正统藏青', hex: '#121E31', depth: '深浓', vibe: '干练挺括 · 职场通勤不二之选', tag: '商务正色' },
+            { id: 'c_raw_indigo', name: '原牛赤耳重磅深靛蓝', hex: '#1B324B', depth: '深浓', vibe: '工装街头 · 坚韧纯粹复古蓝', tag: '美式原牛' },
+            { id: 'c_klein_blue', name: '绝对先锋克莱因蓝', hex: '#002FA7', depth: '高饱和', vibe: '高光吸睛 · 摩登艺术视觉冲击', tag: '先锋大牌' },
+            { id: 'c_azure_blue', name: '蔚蓝地中海湛蓝', hex: '#2563EB', depth: '中度', vibe: '游艇度假 · 晴空万里明艳感', tag: '度假蔚蓝' },
+            { id: 'c_haze_blue', name: '烟雨雾霾灰蓝', hex: '#667E96', depth: '中浅', vibe: '静谧耐看 · 莫兰迪文艺不挑肤色', tag: '莫兰迪爆款' },
+            { id: 'c_stonewash', name: '落色水洗复古浅蓝', hex: '#8EA3B8', depth: '浅调', vibe: '美式街头 · 自由随性丹宁质感', tag: '休闲水洗' },
+            { id: 'c_glacial_ice', name: '冰川透海盐汽水蓝', hex: '#B3D4E5', depth: '轻浅', vibe: '视觉降温 · 爽朗清冽氧气感', tag: '夏日降温' },
+            { id: 'c_morning_dew', name: '澄澈晨雾透白淡蓝', hex: '#E0EDF5', depth: '高明度', vibe: '轻透仙气 · 晨露微光轻盈感', tag: '清冷微光' }
+        ]
+    },
+    {
+        id: 'green_forest',
+        name: '草木森系雅绿',
+        shortName: '草木森绿',
+        icon: '💚',
+        tagline: '自然治愈 · 墨松翠竹与低饱和草木',
+        accentColor: 'from-emerald-700 to-teal-900',
+        colors: [
+            { id: 'c_pine_dark', name: '暗夜黑松针墨绿', hex: '#162B22', depth: '深浓', vibe: '高定丝绒 · 沉静冷艳贵族气场', tag: '高贵墨绿' },
+            { id: 'c_emerald_court', name: '宫廷复古祖母绿', hex: '#124E3F', depth: '深浓', vibe: '典雅奢华 · 绸缎光泽极其显白', tag: '奢靡祖母绿' },
+            { id: 'c_moss_tactical', name: '山系野战苔藓绿', hex: '#3F4E3A', depth: '中深', vibe: '机能工装 · 粗粝旷野生命力', tag: '山系机能' },
+            { id: 'c_matcha_tea', name: '宇治碾茶自然茶青', hex: '#556F44', depth: '中度', vibe: '日系治愈 · 草木清香温润古雅', tag: '古风雅绿' },
+            { id: 'c_sage_mori', name: '低饱和清冷鼠尾草绿', hex: '#849680', depth: '中浅', vibe: '氧气森系 · 柔焦温和静心感', tag: '森系顶流' },
+            { id: 'c_olive_dusty', name: '灰豆沙浅橄榄绿', hex: '#9CA895', depth: '浅调', vibe: '耐看耐品 · 亚麻棉麻高级松弛', tag: '质感豆沙' },
+            { id: 'c_mint_fresh', name: '清透夏日多巴胺薄荷', hex: '#6EE7B7', depth: '亮色', vibe: '清凉活力 · 减龄薄荷冰淇淋', tag: '活力多巴胺' },
+            { id: 'c_celadon_mist', name: '浅茶水墨青瓷霜绿', hex: '#E2EAE0', depth: '高明度', vibe: '东方温玉 · 澄净如水轻灵感', tag: '江南青瓷' }
+        ]
+    },
+    {
+        id: 'red_rose',
+        name: '醉红赤霞粉调',
+        shortName: '醉红粉调',
+        icon: '❤️',
+        tagline: '浓烈复古 · 勃艮第醉红至柔嫩微醺粉',
+        accentColor: 'from-rose-700 to-red-950',
+        colors: [
+            { id: 'c_burgundy_noir', name: '勃艮第醉红赤霞珠', hex: '#4B111A', depth: '深浓', vibe: '深邃高定酒红 · 显白贵气女王感', tag: '气场女王' },
+            { id: 'c_cherry_dark', name: '极夜车厘子深红', hex: '#6D1223', depth: '深浓', vibe: '法式浪漫 · 丝绒复古浓郁气场', tag: '复古车厘子' },
+            { id: 'c_cinnabar', name: '敦煌壁画天然朱砂红', hex: '#B9382B', depth: '中浓', vibe: '国潮重彩 · 东方大美典雅华贵', tag: '国风朱砂' },
+            { id: 'c_terracotta_brick', name: '日光暖砖陶土赤红', hex: '#C2533B', depth: '中度', vibe: '粗粝质朴 · 暖意浓烈波西米亚', tag: '暖阳赤陶' },
+            { id: 'c_dried_rose', name: '千禧干枯丝绒玫瑰粉', hex: '#A45B69', depth: '中浅', vibe: '微醺浪漫 · 柔焦烟熏知性优雅', tag: '干枯玫瑰' },
+            { id: 'c_dusty_cinnamon', name: '烟熏肉桂灰豆沙粉', hex: '#BD818E', depth: '浅调', vibe: '温柔显气色 · 亲肤丝滑不挑皮', tag: '气质豆沙' },
+            { id: 'c_peach_macaron', name: '蜜桃奶酪马卡龙粉', hex: '#F5A4B8', depth: '甜润', vibe: '甜美减龄 · 洛可可夏日少女感', tag: '甜美蜜桃' },
+            { id: 'c_sakura_frost', name: '初绽初霜落樱浅粉', hex: '#FCE9EE', depth: '高明度', vibe: '干净纯粹 · 白里透粉纯真灵动', tag: '初霜樱粉' }
+        ]
+    },
+    {
+        id: 'monochrome_grey',
+        name: '现代极简灰阶',
+        shortName: '极简黑白灰',
+        icon: '🖤',
+        tagline: '建筑雕塑 · 极致反差与微水泥冷调',
+        accentColor: 'from-neutral-700 to-black',
+        colors: [
+            { id: 'c_obsidian_black', name: '极夜黑曜石哑光纯黑', hex: '#0F0F12', depth: '极黑', vibe: '深邃沉静 · 利落剪裁气场全开', tag: '绝对显瘦' },
+            { id: 'c_anthracite', name: '烟熏沥青深炭黑', hex: '#222327', depth: '深黑', vibe: '微光质感 · 羊毛混纺现代时髦', tag: '暗黑先锋' },
+            { id: 'c_basalt_grey', name: '玄武岩深铅灰', hex: '#45484F', depth: '中深', vibe: '西装通勤 · 大牌低调沉稳感', tag: '高级铅灰' },
+            { id: 'c_concrete_grey', name: '雕塑微水泥工业冷灰', hex: '#767A83', depth: '中度', vibe: '现代极简 · 利落中性剪裁质感', tag: '工业冷灰' },
+            { id: 'c_slate_light', name: '石灰岩浅灰麻色', hex: '#A9ACB4', depth: '浅灰', vibe: '温和过渡 · 耐看知性百搭阶梯', tag: '百搭浅灰' },
+            { id: 'c_oat_greige', name: '暖调燕麦奶灰灰卡', hex: '#D3CDC7', depth: '柔浅', vibe: '温润羊绒 · 柔和松弛无压迫感', tag: '老钱燕麦' },
+            { id: 'c_ivory_silk', name: '典雅丝光象牙乳白', hex: '#F4F3EE', depth: '高明度', vibe: '柔光真丝 · 柔和不刺眼的显贵感', tag: '象牙柔白' },
+            { id: 'c_pure_white', name: '无瑕透亮冷冽纯皓白', hex: '#FFFFFF', depth: '纯净白', vibe: '极简纯粹 · 干净明朗高反差焦点', tag: '纯净白茶' }
+        ]
+    },
+    {
+        id: 'yellow_ochre',
+        name: '明朗暖阳金橙',
+        shortName: '暖阳金橙',
+        icon: '💛',
+        tagline: '明艳灿烂 · 从多巴胺日光到复古赤赭',
+        accentColor: 'from-amber-500 to-orange-700',
+        colors: [
+            { id: 'c_sunset_burnt', name: '晚霞暮光焦糖橙', hex: '#B84B1A', depth: '浓郁', vibe: '落日赤陶 · 粗犷生命力奔放感', tag: '落日焦橙' },
+            { id: 'c_safari_ochre', name: '旷野游牧赤赭金棕', hex: '#C87332', depth: '中深', vibe: '风衣皮质 · 旷野Safari狩猎感', tag: '游牧赤赭' },
+            { id: 'c_sicilian_sun', name: '西西里日光柠檬黄', hex: '#E8A71F', depth: '明朗', vibe: '度假焦点 · 灿烂明媚热情多巴胺', tag: '明媚暖黄' },
+            { id: 'c_imperial_gold', name: '哑光织金复古赤金', hex: '#DEB14B', depth: '华贵', vibe: '宫廷金线 · 典雅贵气复古华美', tag: '复古金黄' },
+            { id: 'c_custard_warm', name: '烘焙香草奶冻浅黄', hex: '#F6D88A', depth: '中浅', vibe: '香甜治愈 · 减龄软糯针织感', tag: '香草奶黄' },
+            { id: 'c_lemon_sorbet', name: '冷调柠檬冰沙浅黄', hex: '#FDF09E', depth: '高明度', vibe: '清凉解暑 · 氧气夏日汽水感', tag: '柠檬冰沙' },
+            { id: 'c_linen_cream', name: '天然未漂亚麻淡金米', hex: '#F7F3E6', depth: '高明度', vibe: '自然质朴 · 松弛原生态呼吸感', tag: '亚麻淡金' }
+        ]
+    },
+    {
+        id: 'purple_lavender',
+        name: '暮色浪漫紫调',
+        shortName: '暮色暮紫',
+        icon: '💜',
+        tagline: '唯美神秘 · 从深邃黑加仑到雾霭薰衣草',
+        accentColor: 'from-purple-700 to-violet-900',
+        colors: [
+            { id: 'c_cassis_noir', name: '暗夜深邃黑加仑紫', hex: '#321734', depth: '深浓', vibe: '神秘冷艳 · 幽深丝绒气场晚礼感', tag: '深邃黑加仑' },
+            { id: 'c_plum_smoke', name: '烟熏暗紫罗兰', hex: '#582F62', depth: '中深', vibe: '摩登知性 · 暗调反差高级品味', tag: '烟熏紫罗兰' },
+            { id: 'c_cyber_violet', name: '电光先锋赛博霓虹紫', hex: '#843BB2', depth: '饱和', vibe: '潮流潮酷 · 街头霓虹吸睛焦点', tag: '赛博潮紫' },
+            { id: 'c_provence_lavender', name: '普罗旺斯浅薰衣草', hex: '#9B85B5', depth: '中浅', vibe: '唯美仙气 · 梦幻温柔减龄感', tag: '梦幻薰衣草' },
+            { id: 'c_taro_lilac', name: '柔雾香芋浅丁香紫', hex: '#BDAAD2', depth: '轻浅', vibe: '软糯奶萌 · 柔和透气少女针织', tag: '香芋丁香' },
+            { id: 'c_dusk_lilac_grey', name: '晚霞雪青淡紫灰', hex: '#D7CCE0', depth: '浅调', vibe: '莫兰迪调 · 诗意清透文艺素雅', tag: '雪青紫灰' },
+            { id: 'c_crystal_purple', name: '梦幻紫露微光透白', hex: '#F7F4FA', depth: '高明度', vibe: '仙气若现 · 极轻盈通透冰晶感', tag: '冰晶紫白' }
+        ]
+    },
+    {
+        id: 'cyan_marine',
+        name: '清凉海盐湖青',
+        shortName: '海盐湖青',
+        icon: '🩵',
+        tagline: '冰川旷野 · 从深海墨黛到清凉海盐薄荷',
+        accentColor: 'from-cyan-700 to-teal-900',
+        colors: [
+            { id: 'c_deep_ocean_teal', name: '极地暗夜墨海黛青', hex: '#132C33', depth: '深浓', vibe: '深邃沉稳 · 北欧冷淡风大衣色', tag: '极地墨青' },
+            { id: 'c_chefchaouen', name: '摩洛哥舍夫沙万纯蓝', hex: '#1A5B8C', depth: '中浓', vibe: '异域风情 · 纯粹迷幻群青长袍', tag: '沙万纯蓝' },
+            { id: 'c_celadon_ink', name: '江南远山青瓷竹影', hex: '#2E6266', depth: '中深', vibe: '水墨国韵 · 温润如玉文人墨客', tag: '水墨远山' },
+            { id: 'c_sea_salt_mint', name: '冰川海盐薄荷青', hex: '#4F9FA6', depth: '中度', vibe: '瞬间降温 · 清凉透彻汽水感', tag: '海盐薄荷' },
+            { id: 'c_turquoise_stone', name: '绿松石印第安青碧', hex: '#57B5A7', depth: '中浅', vibe: '自由不羁 · 异域波西米亚珠宝色', tag: '绿松石青' },
+            { id: 'c_aqua_marine', name: '澄澈浅海浪花碧透蓝', hex: '#8ED6CF', depth: '轻浅', vibe: '晶莹爽朗 · 阳光洒在海面的清透', tag: '浅海浪花' },
+            { id: 'c_frost_white', name: '冰川初霜莹润透白', hex: '#EEF8F7', depth: '高明度', vibe: '透亮纯洁 · 极致干净高光层次', tag: '冰川纯白' }
+        ]
+    }
+];
+const THEME_CATEGORIES = [
+    { id: 'all', name: '全部风格' },
+    { id: 'autumn_winter', name: '🍂 秋冬暖调' },
+    { id: 'luxury', name: '💎 高级静奢' },
+    { id: 'spring_summer', name: '🌸 春夏清新' },
+    { id: 'oriental', name: '🏮 东方国韵' },
+    { id: 'outdoor', name: '🌲 自然山系' },
+    { id: 'avant_garde', name: '⚡ 先锋潮流' }
+];
+const SMART_THEMES = [
+    {
+        id: 'maillard',
+        category: 'autumn_winter',
+        name: '复古美拉德暖咖',
+        subtitle: '秋冬高级暖棕 · 质感显白',
+        tag: '经典爆款',
+        tagColor: 'bg-amber-100 text-amber-800 border-amber-200',
+        palette: [
+            { name: '焦糖暖棕', hex: '#8B3A2B', role: '主色/外套' },
+            { name: '太妃糖咖', hex: '#A76D43', role: '次色/下装' },
+            { name: '复古金棕', hex: '#C68B59', role: '提亮' },
+            { name: '燕麦暖驼', hex: '#D8C4B6', role: '内搭/打底' }
+        ],
+        promptDescription: "Warm Retro Maillard Aesthetic. Harmoniously recolor the apparel using rich caramel brown (#8B3A2B), toffee coffee (#A76D43), warm vintage golden camel (#C68B59), and oatmeal beige (#D8C4B6)."
+    },
+    {
+        id: 'morandi',
+        category: 'luxury',
+        name: '静奢莫兰迪灰调',
+        subtitle: '低饱和温润 · 优雅耐看',
+        tag: '高级静奢',
+        tagColor: 'bg-slate-100 text-slate-800 border-slate-200',
+        palette: [
+            { name: '雾霾灰蓝', hex: '#7B90A5', role: '主色' },
+            { name: '灰豆沙绿', hex: '#8F9E8B', role: '搭配色' },
+            { name: '燕麦奶灰', hex: '#D5CFC9', role: '打底色' },
+            { name: '干燥烟粉', hex: '#C8A2A8', role: '点缀色' }
+        ],
+        promptDescription: "Quiet Luxury Morandi Palette. Recolor the garments with soft muted desaturated Morandi tones: dusty slate blue (#7B90A5) and muted sage green (#8F9E8B), accented with warm oat milk grey (#D5CFC9) and dusty rose (#C8A2A8)."
+    },
+    {
+        id: 'old_money',
+        category: 'luxury',
+        name: '法式老钱名媛风',
+        subtitle: '羊绒浅驼与月白 · 显贵松弛感',
+        tag: '质感显贵',
+        tagColor: 'bg-yellow-100 text-yellow-800 border-yellow-200',
+        palette: [
+            { name: '羊绒暖驼', hex: '#BFA07A', role: '大衣/主件' },
+            { name: '象牙奶白', hex: '#FDFBF7', role: '内搭针织' },
+            { name: '复古深咖', hex: '#4A3528', role: '下装/腰带' },
+            { name: '珍珠霜灰', hex: '#E2DFDA', role: '层次辅助' }
+        ],
+        promptDescription: "Old Money Chic & French Cashmere Palette. Recolor the clothing in lavish warm camel (#BFA07A), creamy ivory silk (#FDFBF7), and espresso deep roast (#4A3528)."
+    },
+    {
+        id: 'dunhuang_gold_vermilion',
+        category: 'oriental',
+        name: '敦煌飞天赤金青',
+        subtitle: '壁画朱砂与石青矿物 · 千年璀璨',
+        tag: '国潮重彩',
+        tagColor: 'bg-orange-100 text-orange-800 border-orange-200',
+        palette: [
+            { name: '壁画朱砂', hex: '#C13B2A', role: '主视觉大件' },
+            { name: '矿物石青', hex: '#225B74', role: '对比下装' },
+            { name: '泥金赤黄', hex: '#DFA343', role: '刺绣点缀' },
+            { name: '莫高窟土褐', hex: '#583F30', role: '轮廓收边' }
+        ],
+        promptDescription: "Dunhuang Mogao Grottoes Mineral Fresco Palette. Recolor with authentic historical pigment tones: cinnabar vermilion red (#C13B2A), mineral azurite teal blue (#225B74), aged gold leaf ochre (#DFA343), and cave earth brown (#583F30)."
+    },
+    {
+        id: 'forest_sage',
+        category: 'outdoor',
+        name: '清冷松弛绿意',
+        subtitle: '鼠尾草与橄榄灰 · 自然治愈',
+        tag: '森系治愈',
+        tagColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        palette: [
+            { name: '松针墨绿', hex: '#3B5249', role: '外件' },
+            { name: '鼠尾草绿', hex: '#8F9E8B', role: '主装' },
+            { name: '橄榄金黄', hex: '#A39867', role: '次装' },
+            { name: '亚麻淡米', hex: '#E5DFD3', role: '打底' }
+        ],
+        promptDescription: "Earthy Forest Sage & Olive Palette. Recolor clothing into botanic hues: pine moss deep green (#3B5249), sage herbal grey-green (#8F9E8B), mellow olive ochre (#A39867), and raw unbleached linen beige (#E5DFD3)."
+    },
+    {
+        id: 'monochrome_high',
+        category: 'avant_garde',
+        name: '极简黑白灰冷淡',
+        subtitle: '黑白灰阶极致反差 · 现代大牌',
+        tag: '大牌先锋',
+        tagColor: 'bg-zinc-100 text-zinc-800 border-zinc-200',
+        palette: [
+            { name: '极夜黑', hex: '#09090B', role: '深重部分' },
+            { name: '石墨中灰', hex: '#52525B', role: '主结构' },
+            { name: '冷杉浅灰', hex: '#A1A1AA', role: '过渡色' },
+            { name: '哑光亮白', hex: '#FFFFFF', role: '高光对比' }
+        ],
+        promptDescription: "Avant-Garde Architectural Monochrome Palette. Recolor attire into jet black (#09090B), cool graphite (#52525B), heather concrete (#A1A1AA), and optic white (#FFFFFF)."
+    }
+];
+const MANUAL_COLOR_PRESETS = [
+    { name: '纯净皓白', hex: '#FFFFFF' },
+    { name: '极简冷黑', hex: '#18181B' },
+    { name: '雾霾灰蓝', hex: '#7B90A5' },
+    { name: '灰豆沙绿', hex: '#8F9E8B' },
+    { name: '燕麦奶米', hex: '#D5CFC9' },
+    { name: '复古焦糖', hex: '#8B3A2B' },
+    { name: '太妃糖咖', hex: '#A76D43' },
+    { name: '羊绒暖驼', hex: '#BFA07A' },
+    { name: '深邃藏青', hex: '#1E293B' },
+    { name: '勃艮第红', hex: '#58111A' },
+    { name: '清透薄荷', hex: '#34D399' },
+    { name: '樱花柔粉', hex: '#F472B6' }
+];
+const App = () => {
+    let activeMode = __initial("activeMode", () => 'family'), setActiveMode = value => {
+        activeMode = typeof value === "function" ? value(activeMode) : value;
+        __states["activeMode"] = activeMode;
+    }; // 'family' | 'smart' | 'manual'
+    let originalImage = __initial("originalImage", () => null), setOriginalImage = value => {
+        originalImage = typeof value === "function" ? value(originalImage) : value;
+        __states["originalImage"] = originalImage;
+    };
+    let generatedImage = __initial("generatedImage", () => null), setGeneratedImage = value => {
+        generatedImage = typeof value === "function" ? value(generatedImage) : value;
+        __states["generatedImage"] = generatedImage;
+    };
+    let isGenerating = __initial("isGenerating", () => false), setIsGenerating = value => {
+        isGenerating = typeof value === "function" ? value(isGenerating) : value;
+        __states["isGenerating"] = isGenerating;
+    };
+    let isReadingImage = __initial("isReadingImage", () => false), setIsReadingImage = value => {
+        isReadingImage = typeof value === "function" ? value(isReadingImage) : value;
+        __states["isReadingImage"] = isReadingImage;
+    };
+    let generatingLabel = __initial("generatingLabel", () => ''), setGeneratingLabel = value => {
+        generatingLabel = typeof value === "function" ? value(generatingLabel) : value;
+        __states["generatingLabel"] = generatingLabel;
+    };
+    let customPrompt = __initial("customPrompt", () => ''), setCustomPrompt = value => {
+        customPrompt = typeof value === "function" ? value(customPrompt) : value;
+        __states["customPrompt"] = customPrompt;
+    };
+    let errorMsg = __initial("errorMsg", () => ''), setErrorMsg = value => {
+        errorMsg = typeof value === "function" ? value(errorMsg) : value;
+        __states["errorMsg"] = errorMsg;
+    };
+    // 新增：主体色识别策略与换色部位控制
+    let colorStrategy = __initial("colorStrategy", () => 'dominant_base'), setColorStrategy = value => {
+        colorStrategy = typeof value === "function" ? value(colorStrategy) : value;
+        __states["colorStrategy"] = colorStrategy;
+    }; // 'dominant_base' (智能主体底色·保勾边镂空) | 'two_tone' (保留对比层次) | 'monochrome' (整件统一纯色)
+    let targetScope = __initial("targetScope", () => 'auto_main'), setTargetScope = value => {
+        targetScope = typeof value === "function" ? value(targetScope) : value;
+        __states["targetScope"] = targetScope;
+    }; // 'auto_main' (智能主件/上装) | 'all' (整套全身) | 'bottom_only' (仅下装)
+    // 1. 色系挑选模式状态
+    let selectedFamilyId = __initial("selectedFamilyId", () => COLOR_FAMILIES[0].id), setSelectedFamilyId = value => {
+        selectedFamilyId = typeof value === "function" ? value(selectedFamilyId) : value;
+        __states["selectedFamilyId"] = selectedFamilyId;
+    };
+    let selectedFamilyColor = __initial("selectedFamilyColor", () => COLOR_FAMILIES[0].colors[2]), setSelectedFamilyColor = value => {
+        selectedFamilyColor = typeof value === "function" ? value(selectedFamilyColor) : value;
+        __states["selectedFamilyColor"] = selectedFamilyColor;
+    };
+    let colorSearchQuery = __initial("colorSearchQuery", () => ''), setColorSearchQuery = value => {
+        colorSearchQuery = typeof value === "function" ? value(colorSearchQuery) : value;
+        __states["colorSearchQuery"] = colorSearchQuery;
+    };
+    // 2. 多色套系模式状态
+    let selectedCategory = __initial("selectedCategory", () => 'all'), setSelectedCategory = value => {
+        selectedCategory = typeof value === "function" ? value(selectedCategory) : value;
+        __states["selectedCategory"] = selectedCategory;
+    };
+    let themeSearch = __initial("themeSearch", () => ''), setThemeSearch = value => {
+        themeSearch = typeof value === "function" ? value(themeSearch) : value;
+        __states["themeSearch"] = themeSearch;
+    };
+    let selectedSmartTheme = __initial("selectedSmartTheme", () => SMART_THEMES[0]), setSelectedSmartTheme = value => {
+        selectedSmartTheme = typeof value === "function" ? value(selectedSmartTheme) : value;
+        __states["selectedSmartTheme"] = selectedSmartTheme;
+    };
+    // 3. 手动吸管模式状态
+    let isPicking = __initial("isPicking", () => false), setIsPicking = value => {
+        isPicking = typeof value === "function" ? value(isPicking) : value;
+        __states["isPicking"] = isPicking;
+    };
+    let replacements = __initial("replacements", () => []), setReplacements = value => {
+        replacements = typeof value === "function" ? value(replacements) : value;
+        __states["replacements"] = replacements;
+    };
+    let activeRuleId = __initial("activeRuleId", () => null), setActiveRuleId = value => {
+        activeRuleId = typeof value === "function" ? value(activeRuleId) : value;
+        __states["activeRuleId"] = activeRuleId;
+    };
+    // 历史版本与对比弹窗状态
+    let history = __initial("history", () => []), setHistory = value => {
+        history = typeof value === "function" ? value(history) : value;
+        __states["history"] = history;
+    };
+    let isModalOpen = __initial("isModalOpen", () => false), setIsModalOpen = value => {
+        isModalOpen = typeof value === "function" ? value(isModalOpen) : value;
+        __states["isModalOpen"] = isModalOpen;
+    };
+    let twoToneOverride = __initial("twoToneOverride", () => null), setTwoToneOverride = value => {
+        twoToneOverride = typeof value === "function" ? value(twoToneOverride) : value;
+        __states["twoToneOverride"] = twoToneOverride;
+    };
+    let isDraggingImage = __initial("isDraggingImage", () => false), setIsDraggingImage = value => {
+        isDraggingImage = typeof value === "function" ? value(isDraggingImage) : value;
+        __states["isDraggingImage"] = isDraggingImage;
+    };
+    const busyRef = useRef(false);
+    const uploadRef = useRef({ id: 0, loading: false });
+    const canvasRef = useRef(null);
+    const imageElementRef = useRef(null);
+    const dragDepthRef = useRef(0);
+    const currentFamily = COLOR_FAMILIES.find(f => f.id === selectedFamilyId) || COLOR_FAMILIES[0];
+    const filteredFamilyColors = currentFamily.colors.filter(c => {
+        if (!colorSearchQuery.trim())
+            return true;
+        const q = colorSearchQuery.toLowerCase();
+        return c.name.toLowerCase().includes(q) ||
+            c.vibe.toLowerCase().includes(q) ||
+            c.tag.toLowerCase().includes(q) ||
+            c.hex.toLowerCase().includes(q);
+    });
+    const filteredThemes = SMART_THEMES.filter(theme => {
+        const matchCategory = selectedCategory === 'all' || theme.category === selectedCategory;
+        const matchSearch = !themeSearch.trim() ||
+            theme.name.toLowerCase().includes(themeSearch.toLowerCase()) ||
+            theme.subtitle.toLowerCase().includes(themeSearch.toLowerCase()) ||
+            theme.tag.toLowerCase().includes(themeSearch.toLowerCase());
+        return matchCategory && matchSearch;
+    });
+    const handleImageUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file || busyRef.current)
+            return;
+        if (file.type && !file.type.startsWith('image/')) {
+            setErrorMsg('请选择图片文件。');
+            return;
+        }
+        const uploadId = uploadRef.current.id + 1;
+        uploadRef.current = { id: uploadId, loading: true };
+        setIsReadingImage(true);
+        setErrorMsg('');
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            if (uploadId !== uploadRef.current.id)
+                return;
+            uploadRef.current.loading = false;
+            setIsReadingImage(false);
+            if (busyRef.current)
+                return;
+            const base64Data = event.target.result;
+            setOriginalImage(base64Data);
+            setGeneratedImage(null);
+            setReplacements([]);
+            setActiveRuleId(null);
+            setIsPicking(false);
+        };
+        reader.onerror = () => {
+            if (uploadId !== uploadRef.current.id)
+                return;
+            uploadRef.current.loading = false;
+            setIsReadingImage(false);
+            setErrorMsg('照片读取失败，请重新选择。');
+        };
+        reader.readAsDataURL(file);
+    };
+    const handleImageDragEnter = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (busyRef.current || !Array.from(e.dataTransfer.types || []).includes('Files'))
+            return;
+        dragDepthRef.current += 1;
+        setIsDraggingImage(true);
+    };
+    const handleImageDragOver = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = busyRef.current ? 'none' : 'copy';
+    };
+    const handleImageDragLeave = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0)
+            setIsDraggingImage(false);
+    };
+    const handleImageDrop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepthRef.current = 0;
+        setIsDraggingImage(false);
+        if (busyRef.current)
+            return;
+        const file = Array.from(e.dataTransfer.files || []).find(file => file.type?.startsWith('image/') || (!file.type && /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif)$/i.test(file.name || '')));
+        if (!file) {
+            setErrorMsg('请拖入图片文件，每次读取一张。');
+            return;
+        }
+        handleImageUpload({ target: { files: [file] } });
+    };
+    useEffect(() => {
+        if (!originalImage)
+            return;
+        let disposed = false;
+        const img = new Image();
+        img.onload = () => {
+            if (disposed || !canvasRef.current)
+                return;
+            imageElementRef.current = img;
+            const canvas = canvasRef.current;
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+        };
+        img.src = originalImage;
+        return () => { disposed = true; };
+    }, [originalImage]);
+    const handleCanvasClick = (e) => {
+        if (!isPicking || !canvasRef.current)
+            return;
+        const canvas = canvasRef.current;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const clientX = e.clientX ?? e.touches?.[0]?.clientX;
+        const clientY = e.clientY ?? e.touches?.[0]?.clientY;
+        const x = Math.floor((clientX - rect.left) * scaleX);
+        const y = Math.floor((clientY - rect.top) * scaleY);
+        const ctx = canvas.getContext('2d');
+        const pixel = ctx.getImageData(x, y, 1, 1).data;
+        const pickedHex = rgbToHex(pixel[0], pixel[1], pixel[2]);
+        if (activeRuleId) {
+            setReplacements(prev => prev.map(r => r.id === activeRuleId ? { ...r, sourceColor: pickedHex } : r));
+        }
+        else {
+            const newRule = {
+                id: Date.now().toString(),
+                sourceColor: pickedHex,
+                targetColor: '#34D399',
+                label: `吸取颜色 ${replacements.length + 1}`
+            };
+            setReplacements(prev => [...prev, newRule]);
+            setActiveRuleId(newRule.id);
+        }
+        setIsPicking(false);
+    };
+    const fetchGeminiWithRetry = async (payload, maxRetries = 10) => {
+        let delay = 1000;
+        for (let i = 0; i < maxRetries; i++) {
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (response.ok)
+                    return await response.json();
+                const errData = await response.json().catch(() => ({}));
+                const msg = errData.error?.message || `HTTP ${response.status}`;
+                if (response.status === 401 || response.status === 403) {
+                    throw new Error(`[授权提示] API 访问受限 (${response.status})。请检查 API 密钥。`);
+                }
+                if (response.status !== 429 && response.status < 500) {
+                    throw new Error(`[生成错误] ${msg}`);
+                }
+            }
+            catch (e) {
+                if (e.message.includes("授权提示") || e.message.includes("生成错误"))
+                    throw e;
+                if (i === maxRetries - 1)
+                    throw e;
+            }
+            await new Promise(resolve => setTimeout(resolve, delay));
+            delay *= 2;
+        }
+        throw new Error("服务响应繁忙，请稍后重试。");
+    };
+    const executeRecolor = async (taskDescription, labelName) => {
+        if (!originalImage || busyRef.current || uploadRef.current.loading)
+            return;
+        busyRef.current = true;
+        dragDepthRef.current = 0;
+        setIsDraggingImage(false);
+        setIsPicking(false);
+        const settings = { activeMode, targetScope, colorStrategy, customPrompt, selectedFamilyId, selectedFamilyColor, selectedCategory, selectedSmartTheme, replacements: replacements.map(rule => ({ ...rule })), activeRuleId, twoToneOverride: twoToneOverride ? { ...twoToneOverride } : null };
+        setIsGenerating(true);
+        setGeneratingLabel(labelName);
+        setErrorMsg('');
+        try {
+            const base64Data = originalImage.split(',')[1];
+            const strategyPrompt = colorStrategy === 'dominant_base'
+                ? `STRATEGY - DOMINANT BASE COLOR ISOLATION (NO GLOBAL MASK / NO FLAT TINT OVERLAY):
+- IDENTIFY THE DOMINANT GROUND/BASE FABRIC: Analyze the garment's structure. Distinguish the dominant base fabric/yarn from contrasting prints, embroidery, floral jacquard, outlines, trims, collar ribs, or dark piping.
+- RECOLOR ONLY THE DOMINANT BASE MATERIAL: Apply the target color ONLY to the primary base fabric.
+- PRESERVE CONTRAST OUTLINES & DETAILS: Keep all contrasting patterns, dark floral outline stitching, embroidered borders, prints, buttons, and zippers intact and crisp with their original colors and contrast! DO NOT wash over them.
+- LACE / CROCHET / MESH CUTOUT PRESERVATION: If the fabric has openwork, crochet holes, eyelets, or mesh, DO NOT dye the model's natural skin seen through the holes! The skin visible beneath the open weave MUST remain natural human skin tone, NOT tinted by the clothing color.`
+                : colorStrategy === 'two_tone'
+                    ? `STRATEGY - COORDINATED TWO-TONE RECOLORING:
+- In single-hue or coordinated-palette mode, BOTH original garment color groups must be recolored according to COLOR SPECIFICATIONS; do not recolor only one group while preserving the other group's old hue. Explicit manual replacement rules take precedence: only remap their matched source materials.
+- Identify the original darker yarn/fabric group and lighter yarn/fabric group by material color, NOT by cast shadows or specular highlights. Preserve their exact spatial boundaries, stripe/floral shapes, relative areas, and dark/light ordering.
+- For a single selected hue, use the explicit DARK and LIGHT target pair provided below. Original colored yarn, including pink/red accent yarn, must adopt its assigned new tone. Preserve knit texture and lighting rather than flattening the two materials into one color.
+- For a coordinated palette or manual rules, follow their explicit color assignments within the selected scope; do not invent extra replacements outside manual rules.
+- Never recolor skin/mannequin surfaces seen through holes, background, or non-target garments.`
+                    : `STRATEGY - MONOCHROMATIC SOLID: Recolor the entire designated apparel piece into a smooth solid tone with realistic shadows and highlights.`;
+            const scopePrompt = targetScope === 'auto_main'
+                ? `SCOPE: Target ONLY the prominent upper garment / dress. Do NOT bleed the color into the bottoms (e.g. keep shorts, skirts, or pants in their original colors).`
+                : targetScope === 'bottom_only'
+                    ? `SCOPE: Target ONLY the bottom garment (pants, shorts, or skirt). Keep the upper top completely unchanged.`
+                    : `SCOPE: Harmoniously style the entire coordinated outfit as instructed.`;
+            const systemPrompt = `You are a world-class professional fashion colorist, digital wardrobe retoucher, and high-fashion photo editor.
+TASK: PRECISION COLOR REPLACEMENT OF APPAREL (NOT A GLOBAL COLOR OVERLAY / NOT A TINT MASK).
+
+CRITICAL CONSTRAINTS TO PREVENT "FLAT COLOR OVERLAY/MASK" DEFECTS:
+1. STRICTLY FORBIDDEN: DO NOT simply slap a green, brown, or colored transparent tint filter over the entire clothing area! That completely ruins crochet, lace, patterned, and multi-piece garments.
+2. ${strategyPrompt}
+3. ${scopePrompt}
+4. PRESERVE THE HUMAN MODEL 100%: Keep the model's face, facial expression, eyes, hair, skin, skin undertones, hands, fingers, and posture 100% UNCHANGED.
+5. PRESERVE BACKGROUND & ENVIRONMENT 100%: Do NOT cut out the subject. Do NOT alter the room, studio wall, lighting, or floor shadows.
+6. FABRIC DEPTH & PHYSICS: Retain all natural fabric yarn texture, knit loops, thread relief, wrinkles, folds, woven weave, highlights, and contact shadows seamlessly.
+
+COLOR SPECIFICATIONS:
+${taskDescription}
+${customPrompt.trim() ? `Additional Fabric/Style Notes: ${customPrompt}` : ''}
+Output ONLY the final photorealistic image with the authentically recolored apparel.`;
+            const payload = {
+                contents: [
+                    {
+                        parts: [
+                            { text: systemPrompt },
+                            { inlineData: { mimeType: "image/png", data: base64Data } }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    responseModalities: ["IMAGE"]
+                }
+            };
+            const result = await fetchGeminiWithRetry(payload, 10);
+            const generatedBase64 = result.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+            if (!generatedBase64) {
+                if (result.candidates?.[0]?.finishReason === 'SAFETY') {
+                    throw new Error("换色请求触发了安全策略审查，请更换更为日常的服装照片。");
+                }
+                throw new Error("AI 未能成功返回图片数据，请稍后再次点击重试。");
+            }
+            const finalResultUrl = `data:image/png;base64,${generatedBase64}`;
+            setGeneratedImage(finalResultUrl);
+            if (activeMode === 'family' && colorStrategy === 'two_tone')
+                setTwoToneOverride(null);
+            setHistory(prev => [
+                {
+                    id: Date.now().toString(),
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    label: labelName,
+                    resultUrl: finalResultUrl,
+                    originalUrl: originalImage,
+                    settings
+                },
+                ...prev.slice(0, 9)
+            ]);
+        }
+        catch (err) {
+            console.error(err);
+            setErrorMsg(err.message || "换色处理中断，请检查网络后重试。");
+        }
+        finally {
+            busyRef.current = false;
+            setIsGenerating(false);
+            setGeneratingLabel('');
+        }
+    };
+    const handleFamilyColorGenerate = (colorItem) => {
+        setSelectedFamilyColor(colorItem);
+        const pair = resolveTwoTonePalette(colorItem.hex, twoToneOverride);
+        const hasCustomPair = colorStrategy === 'two_tone' && twoToneOverride?.sourceHex === colorItem.hex;
+        const executionRule = colorStrategy === 'two_tone'
+            ? `TWO-TONE TARGET ASSIGNMENT: DARK target = ${pair.dark}; LIGHT target = ${pair.light}. Map ALL originally darker colored yarn/fabric (including ribbing, cuffs, hems, placket, and darker pattern bands) to DARK. Map ALL originally lighter colored yarn/fabric (including lighter body panels, motifs, and stripes) to LIGHT. Recolor BOTH material groups. Do not retain an original material color unless it matches its assigned target. Keep their existing shapes and dark/light contrast. Preserve non-fabric buttons, skin/mannequin, cutout holes, and background.`
+            : colorStrategy === 'monochrome'
+                ? `SOLID TARGET ASSIGNMENT: Recolor every colored yarn/fabric group within the selected garment scope to ${colorItem.hex}, including the base, contrasting pattern yarn, ribbing, and trim. Remove original hue contrast while preserving physical texture, stitch relief, shadows, highlights, non-fabric hardware, skin/mannequin, and background.`
+                : `BASE TARGET ASSIGNMENT: Detect the dominant base material/yarn of the targeted apparel and replace ONLY that dominant base color with ${colorItem.hex}. Preserve contrasting floral/pattern outlines in their original colors. Preserve natural skin/mannequin tone through open knit/crochet weave.`;
+        const desc = `Apparel Recoloring Target:
+${hasCustomPair ? `- User-selected palette: DARK ${pair.dark}, LIGHT ${pair.light}. These exact custom targets replace the preset hue and aesthetic; use them even if a target matches an original material color.` : `- Target Hue: ${colorItem.name} (${colorItem.hex}) belonging to the "${currentFamily.name}" family.
+- Color Vibe & Depth: ${colorItem.vibe} (${colorItem.depth} depth).`}
+- Execution Rule: ${executionRule}`;
+        return executeRecolor(desc, `${hasCustomPair ? `自定义双色 ${pair.dark} / ${pair.light}` : `${currentFamily.shortName} · ${colorItem.name}`} · ${{ dominant_base: '保留花纹', two_tone: '协调双色', monochrome: '整体纯色' }[colorStrategy]}`);
+    };
+    const handleDirectPresetClick = (theme) => {
+        setSelectedSmartTheme(theme);
+        const desc = `${theme.promptDescription} Recolor the apparel into the coordinated palette: ${theme.palette.map(p => `${p.name} (${p.hex}) used for ${p.role}`).join(', ')}. Ensure natural color harmony across outerwear, tops, bottoms, and accessories without muddy color overlays.`;
+        executeRecolor(desc, theme.name);
+    };
+    const handleManualRecolor = () => {
+        if (replacements.length === 0) {
+            setErrorMsg("请先使用吸管吸取衣服上的颜色，或添加换色规则。");
+            return;
+        }
+        const rulesDesc = replacements.map((r, i) => `Rule ${i + 1}: Recolor garment areas matching source color ${r.sourceColor} into new target color ${r.targetColor} (${r.label || 'Target'}).`).join('\n');
+        executeRecolor(rulesDesc, '自定义吸管精准换色');
+    };
+    const restoreVersion = (item) => {
+        if (busyRef.current)
+            return;
+        uploadRef.current = { id: uploadRef.current.id + 1, loading: false };
+        setIsReadingImage(false);
+        const saved = item.settings;
+        setTwoToneOverride(saved.twoToneOverride ? { ...saved.twoToneOverride } : null);
+        setOriginalImage(item.originalUrl);
+        setGeneratedImage(item.resultUrl);
+        setActiveMode(saved.activeMode);
+        setTargetScope(saved.targetScope);
+        setColorStrategy(saved.colorStrategy);
+        setCustomPrompt(saved.customPrompt);
+        setSelectedFamilyId(saved.selectedFamilyId);
+        setSelectedFamilyColor(saved.selectedFamilyColor);
+        setSelectedCategory(saved.selectedCategory);
+        setSelectedSmartTheme(saved.selectedSmartTheme);
+        setReplacements(saved.replacements.map(rule => ({ ...rule })));
+        setActiveRuleId(saved.activeRuleId);
+        setColorSearchQuery('');
+        setThemeSearch('');
+        setIsPicking(false);
+        setIsModalOpen(false);
+        setErrorMsg('');
+    };
+    const twoTonePalette = resolveTwoTonePalette(selectedFamilyColor?.hex || '#124E3F', twoToneOverride);
+    const scopeName = { auto_main: '上装 / 主体', all: '整套衣物', bottom_only: '仅下装' }[targetScope];
+    const selectionName = activeMode === 'family' ? (colorStrategy === 'two_tone' && twoToneOverride?.sourceHex === selectedFamilyColor?.hex ? '自定义双色' : selectedFamilyColor?.name) : activeMode === 'smart' ? selectedSmartTheme.name : `${replacements.length} 条换色规则`;
+    const canGenerate = !!originalImage && !isGenerating && !isReadingImage && (activeMode !== 'manual' || replacements.length > 0);
+    const generateSelected = () => {
+        if (!canGenerate)
+            return;
+        if (activeMode === 'family')
+            handleFamilyColorGenerate(selectedFamilyColor);
+        else if (activeMode === 'smart')
+            handleDirectPresetClick(selectedSmartTheme);
+        else
+            handleManualRecolor();
+    };
+    return {
+        get activeMode() {
+            return activeMode;
+        },
+        get setActiveMode() {
+            return setActiveMode;
+        },
+        get originalImage() {
+            return originalImage;
+        },
+        get setOriginalImage() {
+            return setOriginalImage;
+        },
+        get generatedImage() {
+            return generatedImage;
+        },
+        get setGeneratedImage() {
+            return setGeneratedImage;
+        },
+        get isGenerating() {
+            return isGenerating;
+        },
+        get setIsGenerating() {
+            return setIsGenerating;
+        },
+        get isReadingImage() {
+            return isReadingImage;
+        },
+        get setIsReadingImage() {
+            return setIsReadingImage;
+        },
+        get generatingLabel() {
+            return generatingLabel;
+        },
+        get setGeneratingLabel() {
+            return setGeneratingLabel;
+        },
+        get customPrompt() {
+            return customPrompt;
+        },
+        get setCustomPrompt() {
+            return setCustomPrompt;
+        },
+        get errorMsg() {
+            return errorMsg;
+        },
+        get setErrorMsg() {
+            return setErrorMsg;
+        },
+        get colorStrategy() {
+            return colorStrategy;
+        },
+        get setColorStrategy() {
+            return setColorStrategy;
+        },
+        get targetScope() {
+            return targetScope;
+        },
+        get setTargetScope() {
+            return setTargetScope;
+        },
+        get selectedFamilyId() {
+            return selectedFamilyId;
+        },
+        get setSelectedFamilyId() {
+            return setSelectedFamilyId;
+        },
+        get selectedFamilyColor() {
+            return selectedFamilyColor;
+        },
+        get setSelectedFamilyColor() {
+            return setSelectedFamilyColor;
+        },
+        get colorSearchQuery() {
+            return colorSearchQuery;
+        },
+        get setColorSearchQuery() {
+            return setColorSearchQuery;
+        },
+        get selectedCategory() {
+            return selectedCategory;
+        },
+        get setSelectedCategory() {
+            return setSelectedCategory;
+        },
+        get themeSearch() {
+            return themeSearch;
+        },
+        get setThemeSearch() {
+            return setThemeSearch;
+        },
+        get selectedSmartTheme() {
+            return selectedSmartTheme;
+        },
+        get setSelectedSmartTheme() {
+            return setSelectedSmartTheme;
+        },
+        get isPicking() {
+            return isPicking;
+        },
+        get setIsPicking() {
+            return setIsPicking;
+        },
+        get replacements() {
+            return replacements;
+        },
+        get setReplacements() {
+            return setReplacements;
+        },
+        get activeRuleId() {
+            return activeRuleId;
+        },
+        get setActiveRuleId() {
+            return setActiveRuleId;
+        },
+        get history() {
+            return history;
+        },
+        get setHistory() {
+            return setHistory;
+        },
+        get isModalOpen() {
+            return isModalOpen;
+        },
+        get setIsModalOpen() {
+            return setIsModalOpen;
+        },
+        get twoToneOverride() {
+            return twoToneOverride;
+        },
+        get setTwoToneOverride() {
+            return setTwoToneOverride;
+        },
+        get isDraggingImage() {
+            return isDraggingImage;
+        },
+        get setIsDraggingImage() {
+            return setIsDraggingImage;
+        },
+        get busyRef() {
+            return busyRef;
+        },
+        get uploadRef() {
+            return uploadRef;
+        },
+        get canvasRef() {
+            return canvasRef;
+        },
+        get imageElementRef() {
+            return imageElementRef;
+        },
+        get dragDepthRef() {
+            return dragDepthRef;
+        },
+        get currentFamily() {
+            return currentFamily;
+        },
+        get filteredFamilyColors() {
+            return filteredFamilyColors;
+        },
+        get filteredThemes() {
+            return filteredThemes;
+        },
+        get handleImageUpload() {
+            return handleImageUpload;
+        },
+        get handleImageDragEnter() {
+            return handleImageDragEnter;
+        },
+        get handleImageDragOver() {
+            return handleImageDragOver;
+        },
+        get handleImageDragLeave() {
+            return handleImageDragLeave;
+        },
+        get handleImageDrop() {
+            return handleImageDrop;
+        },
+        get handleCanvasClick() {
+            return handleCanvasClick;
+        },
+        get fetchGeminiWithRetry() {
+            return fetchGeminiWithRetry;
+        },
+        get executeRecolor() {
+            return executeRecolor;
+        },
+        get handleFamilyColorGenerate() {
+            return handleFamilyColorGenerate;
+        },
+        get handleDirectPresetClick() {
+            return handleDirectPresetClick;
+        },
+        get handleManualRecolor() {
+            return handleManualRecolor;
+        },
+        get restoreVersion() {
+            return restoreVersion;
+        },
+        get twoTonePalette() {
+            return twoTonePalette;
+        },
+        get scopeName() {
+            return scopeName;
+        },
+        get selectionName() {
+            return selectionName;
+        },
+        get canGenerate() {
+            return canGenerate;
+        },
+        get generateSelected() {
+            return generateSelected;
+        }
+    };
+};
+const WORKBENCH_STYLES = "\n.color-workbench{--ink:#30352a;--muted:#929687;--line:#e4e7dc;--accent:#778567;background:#f5f6f0;color:var(--ink);font:12px/1.6 Inter,\"Helvetica Neue\",\"PingFang SC\",sans-serif;min-height:100vh;padding:0 36px 30px;display:flow-root}.color-workbench *{box-sizing:border-box}.color-workbench button,.color-workbench input{font:inherit}.color-workbench button,.color-workbench a,.color-workbench summary,.color-workbench label:has(input[type=file]){cursor:pointer}.color-workbench button{transition:background .18s,border-color .18s}.color-workbench button:disabled{opacity:.45;cursor:not-allowed}.color-workbench button:not(:disabled):hover{border-color:#a5ae96}.color-workbench button:focus-visible,.color-workbench a:focus-visible,.color-workbench input:focus-visible,.color-workbench summary:focus-visible,.color-workbench label:focus-within{outline:2px solid #8a9b70;outline-offset:3px}.color-workbench input[type=file]{display:none}.color-workbench input{min-width:0}.color-workbench button svg,.color-workbench a svg{flex-shrink:0}.color-workbench fieldset{border:0;padding:0;margin:0;min-width:0}.color-workbench h1,.color-workbench h2,.color-workbench h3,.color-workbench p,.color-workbench figure{margin:0}.color-workbench button{background:none}.wb-header{height:80px;max-width:1550px;margin:auto;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.wb-header>div{display:flex;align-items:center;gap:14px}.wb-header h1{font-size:17px;font-weight:550;letter-spacing:-.5px}.wb-header>div>span{font-size:8px;letter-spacing:1.8px;color:#9ba18e;padding-left:14px;border-left:1px solid var(--line)}.wb-header p{font-size:10px;color:#8b947c;display:flex;align-items:center;gap:7px}.wb-status{height:5px;width:5px;border-radius:50%;background:#8d9c78}.wb-layout{max-width:1550px;margin:24px auto 0;display:grid;grid-template-columns:342px minmax(0,1fr);gap:24px;align-items:start}.wb-sidebar{background:#fff;border:1px solid var(--line);border-radius:10px;min-width:0;position:sticky;top:18px;display:flex;flex-direction:column;height:calc(100vh - 122px);max-height:calc(100vh - 36px)}.wb-scroll{overflow-y:auto;flex:1;min-height:0}.wb-controls{min-width:0}.wb-section{padding:16px 20px}.wb-section+.wb-section{border-top:1px solid var(--line)}.wb-section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.wb-section-heading h2{font-size:12px;font-weight:550;display:flex;align-items:center;gap:7px}.wb-section-heading>span{font:8px monospace;letter-spacing:1px;color:#a4ab96}.wb-segment{display:flex;background:#f4f5ee;border:1px solid var(--line);padding:3px;border-radius:6px;gap:3px}.wb-segment button{flex:1;padding:7px 0;border:1px solid transparent;border-radius:4px;font-size:10px;white-space:nowrap;color:#8b9380}.wb-segment button[aria-pressed=true]{background:#fff;color:var(--ink);border-color:#e5e8dc}.wb-tabs{display:flex;border-bottom:1px solid var(--line);gap:14px;margin-bottom:12px}.wb-tabs button{display:flex;gap:5px;align-items:center;font-size:10px;white-space:nowrap;padding:0 0 11px;border:0;border-bottom:2px solid transparent;color:#9ba18f}.wb-tabs button[aria-pressed=true]{border-color:#758761;color:#3c4b2e}.wb-families{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px}.wb-families button{border:1px solid var(--line);border-radius:5px;display:flex;align-items:center;flex-direction:column;gap:5px;padding:7px 0;font-size:9px;white-space:nowrap;color:#7c856f}.wb-families i{width:12px;height:12px;border-radius:50%;border:1px solid #0001}.wb-families button[aria-pressed=true]{background:#f0f4e7;border-color:#a6b492;color:#4b5d35}.wb-palette-heading{display:flex;justify-content:space-between;align-items:center}.wb-palette-heading h3{font-size:11px;font-weight:500}.wb-palette-heading p{font-size:9px;color:#9da58e;margin-top:3px;max-width:240px}.wb-palette-heading>span{font:9px monospace;color:#a0a78f}.wb-search{display:flex;align-items:center;gap:8px;background:#f8f9f4;border:1px solid var(--line);padding:8px 10px;border-radius:5px;color:#a0a88f;margin:14px 0}.wb-search input{border:0;outline:0;background:none;width:100%;font-size:10px}.wb-search input::placeholder{color:#a5ad96}.wb-swatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}.wb-swatch{text-align:left;border:1px solid var(--line);border-radius:6px;overflow:hidden;padding:5px!important;display:flex;flex-direction:column}.wb-swatch[aria-pressed=true]{border-color:#859d66;background:#f5f8ee}.wb-swatch-color{height:58px;border-radius:3px;width:100%;position:relative;border:1px solid #0001}.wb-swatch-check{display:flex;align-items:center;justify-content:center;position:absolute;right:5px;top:5px;width:18px;height:18px;border-radius:50%;background:white;color:#4c6034}.wb-swatch-name{font-size:9px;margin:8px 3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.wb-swatch-meta{display:flex;justify-content:space-between;font:8px monospace;color:#9ca68d;padding:0 3px 4px}.wb-details{border-top:1px solid var(--line)}.wb-details summary{padding:17px 20px;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:10px}.wb-details summary::-webkit-details-marker{display:none}.wb-details summary>span{display:flex;align-items:center;gap:6px}.wb-details summary>span+span{color:#a0a992;font-size:9px}.wb-details[open] summary>span+span svg{transform:rotate(90deg)}.wb-details-body{padding:0 20px 20px}.wb-note{font-size:10px;color:#99a38c;line-height:1.8}.wb-strategy{width:100%;text-align:left;border:1px solid var(--line);border-radius:5px;padding:9px 10px!important;margin-top:7px}.wb-strategy[aria-pressed=true]{background:#f2f6eb;border-color:#a9b995}.wb-strategy>span{display:flex;justify-content:space-between;font-size:11px}.wb-strategy small{font-size:9px;color:#939e84}.wb-tone-preview{margin-top:12px;padding:10px;border:1px solid #dce5d0;border-radius:5px;background:#f5f8ef}.wb-tone-preview p{font-size:10px}.wb-tone-preview p>span{display:block;font-size:9px;color:#9aa88b}.wb-tone-preview>div{display:flex;gap:14px;margin:9px 0}.wb-tone-preview>div>label{cursor:pointer;display:flex;align-items:center;gap:5px;font:9px monospace}.wb-tone-preview input[type=color]{width:24px;height:24px;border:0;padding:0;background:none;cursor:pointer;flex-shrink:0}.wb-tone-preview input[type=color]::-webkit-color-swatch-wrapper{padding:0}.wb-tone-preview input[type=color]::-webkit-color-swatch{border:1px solid #0001;border-radius:4px}.wb-tone-preview code{font:9px monospace}.wb-tone-reset{display:block;border:0;padding:0;font-size:9px!important;color:#6c8254;margin-top:8px}.wb-tone-preview small{font-size:9px;color:#97a587}.wb-fabric{display:block;font-size:10px;margin-top:15px}.wb-fabric>span{color:#a4ad97;margin-left:5px}.wb-fabric input{display:block;width:100%;margin-top:7px;background:#f8f9f4;border:1px solid var(--line);border-radius:5px;padding:10px;font-size:10px}.wb-generate{padding:16px 20px 12px;border-top:1px solid var(--line);background:#fff;border-radius:0 0 10px 10px;flex-shrink:0}.wb-selection{display:flex;align-items:center;gap:10px;margin-bottom:13px}.wb-selection>i{width:30px;height:30px;border-radius:4px;border:1px solid #0001}.wb-selection>div{min-width:0}.wb-selection strong{font-size:10px;font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wb-selection span{font-size:9px;color:#9ca58c;display:block;margin-top:3px}.color-workbench .wb-primary{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;border:1px solid #38482d;background:#38482d;color:#fff;border-radius:6px;padding:11px;font-size:12px}.wb-primary svg:last-child{margin-left:auto}.wb-primary svg:first-child{margin-right:auto}.wb-generate>p{font-size:9px;text-align:center;color:#a4ad96;margin-top:8px}.wb-stage{min-width:0}.wb-stage-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 0 19px}.wb-stage-header h2{font-size:14px;font-weight:500}.wb-stage-header p{font-size:10px;color:#9da58f;margin-top:4px}.wb-stage-tools{display:flex;gap:7px;flex-wrap:wrap}.wb-outline,.wb-download{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #dce2d1;border-radius:5px;padding:7px 10px;font-size:10px;text-decoration:none;color:#6d7c59}.wb-download{background:#e6ecd9}.wb-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.wb-image-column{min-width:0}.wb-image-label{display:flex;justify-content:space-between;align-items:center;padding:10px 3px;font-size:8px;color:#a0a892}.wb-image-label>span:first-child{display:flex;align-items:center;gap:6px;letter-spacing:1.1px}.wb-image-label b{font-weight:400;font-size:10px;letter-spacing:0;color:#717d60;margin-left:4px}.wb-image-label i{width:4px;height:4px;border-radius:50%;background:#abb19e}.wb-image-label .wb-result-dot{background:#7e9660}.wb-image-label label{font-size:9px;display:flex;align-items:center;gap:4px;letter-spacing:0}.wb-image-frame{width:100%;height:clamp(360px,calc(100vh - 255px),760px);min-height:360px;position:relative;background:#edefe6;border:1px solid #e0e5d6;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}.wb-image-frame canvas,.wb-image-frame>img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}.wb-image-frame canvas{cursor:default}.wb-image-frame.wb-picking canvas{cursor:crosshair}.wb-upload{width:100%;height:100%;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:16px;border:1px dashed #c7d0b8;border-radius:7px;gap:10px;background:#f0f2e9}.wb-upload-icon{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:50%;background:#e2e8d6;color:#8b9d74;margin-bottom:10px}.wb-upload-icon svg{stroke-width:1.2}.wb-upload strong{font-size:13px;font-weight:400;color:#6e7d59}.wb-upload>span:not(.wb-upload-icon):not(.wb-upload-button){font-size:10px;color:#a2ad91}.wb-upload-button{margin-top:10px;background:#3d4b31;border-radius:5px;color:white;padding:9px 16px;font-size:10px;display:flex;align-items:center;gap:12px}.wb-upload small{font-size:8px;color:#b0b8a3;margin-top:3px}.wb-result-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px}.wb-color-orbit{position:relative;height:42px;width:80px;margin-bottom:25px;display:flex}.wb-color-orbit i{width:39px;height:39px;border-radius:50%;border:1px solid #b8c2a9;background:#e4e9da;margin-right:-16px}.wb-color-orbit i:nth-child(2){background:#d9e0ca;border-color:#bdc8ab}.wb-color-orbit i:nth-child(3){background:#cbd6b8;border-color:#acbd95}.wb-result-empty strong{font-size:12px;color:#98a388;font-weight:400}.wb-result-empty p{font-size:10px;color:#b0b8a3;margin-top:8px}.wb-stage-foot{display:flex;justify-content:space-between;align-items:center;font-size:9px;color:#a2ac92;padding:15px 2px 24px;border-bottom:1px solid var(--line)}.wb-stage-foot>span:first-child{display:flex;align-items:center;gap:6px}.wb-history{margin-top:22px}.wb-history-empty{border:1px dashed #dce2d0;border-radius:6px;text-align:center;color:#acb59d;font-size:10px;padding:26px 15px}.wb-history-list{display:flex;gap:12px;overflow-x:auto;padding-bottom:10px}.wb-history-list button{flex-shrink:0;width:100px;text-align:left;border:0;padding:0!important}.wb-history-list img{width:100%;height:110px;object-fit:contain;border:1px solid var(--line);border-radius:5px;background:#edf0e5}.wb-history-list strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:9px;font-weight:400;margin-top:6px}.wb-history-list span{font-size:8px;color:#9eaa8c}.wb-error{display:flex;gap:8px;align-items:center;border:1px solid #e3c9bd;border-radius:5px;background:#fbf2eb;padding:12px;margin-bottom:14px;color:#a16950;font-size:11px}.wb-error span{flex:1}.wb-error button{border:0;padding:0}.wb-generating{position:absolute;inset:0;background:#eff3e6dc;backdrop-filter:blur(3px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;text-align:center;color:#758d5a;gap:12px}.wb-generating strong{font-size:12px;font-weight:500}.wb-generating span,.wb-generating small{font-size:10px;color:#97a583}.wb-image-frame.wb-dragging{border:2px solid #8ca76b}.wb-drop-hint{position:absolute;inset:0;z-index:20;background:#eaf1dfeb;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:#6b8550;pointer-events:none}.wb-drop-hint strong{font-size:13px;font-weight:500}.wb-drop-hint span{font-size:10px;color:#99ab87}.wb-pick-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:9px 10px;border-radius:5px;background:#35432aeb;color:#fff;font-size:10px;white-space:nowrap}.wb-pick-hint button{border:0;color:inherit}.wb-categories{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.wb-categories button{border:1px solid var(--line);border-radius:4px;font-size:9px;padding:5px 8px;color:#8c9b78}.wb-categories button[aria-pressed=true]{background:#e9efdf;border-color:#a8b794;color:#546b3b}.wb-themes{display:grid;gap:10px}.wb-themes>button{padding:12px;border:1px solid var(--line);border-radius:6px;text-align:left}.wb-themes>button[aria-pressed=true]{background:#f3f7ec;border-color:#9bb180}.wb-theme-title{font-size:11px;display:flex;justify-content:space-between}.wb-theme-palette{display:flex;margin:12px 0 9px;height:32px;overflow:hidden;border-radius:3px}.wb-theme-palette i{flex:1}.wb-theme-subtitle{font-size:9px;color:#a0ac8e}.wb-rule-actions{display:flex;gap:8px;margin:14px 0}.wb-empty-small{padding:24px 4px;text-align:center;color:#9cae88;font-size:10px}.wb-rules{display:grid;gap:8px;margin:12px 0}.wb-rule{border:1px solid var(--line);border-radius:5px;padding:10px}.wb-rule[data-active=true]{border-color:#9eb385;background:#f5f9ef}.wb-rule-heading{display:flex;justify-content:space-between}.wb-rule-heading button{border:0;padding:0;font-size:10px;color:#899d71}.wb-rule-colors{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:9px}.wb-rule-colors button,.wb-rule-colors label{display:flex;align-items:center;gap:5px;font:9px monospace}.wb-rule-colors button{border:0;padding:0}.wb-rule-colors i,.wb-rule-colors input{width:22px;height:22px;border:1px solid #0001;border-radius:4px;padding:0}.wb-presets{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.wb-presets button{width:21px;height:21px;border:1px solid #0002;border-radius:4px}.wb-modal{position:fixed;inset:0;background:#252e1fd9;backdrop-filter:blur(5px);z-index:100;display:flex;align-items:center;justify-content:center;padding:24px}.wb-modal>div{background:#f6f8f0;width:1100px;max-width:100%;border-radius:10px;padding:20px;max-height:95vh;overflow:auto}.wb-modal header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.wb-modal h2{font-size:14px;font-weight:500}.wb-modal button{border:0}.wb-modal-images{display:grid;grid-template-columns:1fr 1fr;gap:18px}.wb-modal figcaption{font-size:9px;color:#8c9e74;margin-bottom:8px}.wb-modal img{max-width:100%;max-height:72vh;object-fit:contain;display:block;margin:auto}.wb-spin{animation:wb-rotate 1.2s linear infinite}@keyframes wb-rotate{to{transform:rotate(360deg)}}.color-workbench ::-webkit-scrollbar{width:4px;height:4px}.color-workbench ::-webkit-scrollbar-thumb{background:#ccd5bf;border-radius:4px}.wb-disabled{opacity:.4;pointer-events:none}\n@media(min-width:1600px){.color-workbench{padding-left:60px;padding-right:60px}.wb-layout{grid-template-columns:365px minmax(0,1fr);gap:30px}}\n@media(max-width:1100px){.color-workbench{padding:0 20px 25px}.wb-layout{grid-template-columns:300px minmax(0,1fr);gap:18px}.wb-section{padding:16px}.wb-generate{padding:14px 16px}.wb-tabs{gap:10px}.wb-image-frame{min-height:300px}.wb-image-label>span:first-child{letter-spacing:0;font-size:7px;gap:3px}.wb-image-label b{font-size:9px}.wb-upload strong{font-size:11px}.wb-upload>span:not(.wb-upload-icon):not(.wb-upload-button){font-size:9px}.wb-stage-foot>span:last-child{display:none}}\n@media(max-width:820px){.wb-layout{display:flex;flex-direction:column}.wb-sidebar{position:static;height:auto;max-height:none;width:100%}.wb-stage{width:100%;order:-1}.wb-header{height:64px}.wb-header h1{font-size:15px}.wb-header p{font-size:9px}.wb-header>div>span{display:none}.wb-stage-header{margin-bottom:8px}.wb-stage-header h2{font-size:12px}.wb-stage-header p{font-size:9px}.wb-image-frame{height:45vh;min-height:220px;max-height:50vh}.wb-stage-foot{padding-bottom:14px}.wb-history{margin-top:14px}.wb-history-empty{padding:16px 10px}.wb-scroll{overflow:visible}.wb-families{grid-template-columns:repeat(8,minmax(0,1fr))}.wb-swatches{grid-template-columns:repeat(4,minmax(0,1fr))}.wb-generate{position:static;box-shadow:none}.wb-swatch-color{height:65px}}\n@media(max-width:540px){.color-workbench{padding:0 12px 16px}.wb-header p{font-size:8px}.wb-layout{margin-top:16px;gap:16px}.wb-comparison{gap:8px}.wb-image-frame{height:38vh;min-height:220px}.wb-image-label{font-size:7px}.wb-image-label>span:first-child{flex-wrap:wrap;gap:2px}.wb-image-label b{margin-left:2px;font-size:8px}.wb-image-label label{font-size:8px}.wb-image-label>span+span{display:none}.wb-upload{padding:10px;gap:7px}.wb-upload-icon{width:44px;height:44px;margin-bottom:2px}.wb-upload-icon svg{width:20px}.wb-upload strong{font-size:10px}.wb-upload>span:not(.wb-upload-icon):not(.wb-upload-button){font-size:8px}.wb-upload-button{padding:8px 9px;font-size:9px;gap:4px}.wb-upload small{font-size:7px}.wb-result-empty{padding:10px}.wb-result-empty strong{font-size:10px}.wb-result-empty p{font-size:8px}.wb-color-orbit{transform:scale(.8);margin-bottom:15px}.wb-stage-header{align-items:flex-start}.wb-stage-tools{gap:4px}.wb-stage-tools .wb-outline,.wb-download{font-size:8px;padding:6px}.wb-families{grid-template-columns:repeat(4,minmax(0,1fr))}.wb-swatches{grid-template-columns:repeat(2,minmax(0,1fr))}.wb-swatch-color{height:74px}.wb-tabs{justify-content:space-between;gap:6px}.wb-tabs button{font-size:11px}.wb-stage-foot{font-size:8px}.wb-pick-hint{font-size:8px;white-space:normal;min-width:125px;bottom:8px;gap:3px;padding:6px}.wb-modal{padding:10px}.wb-modal>div{padding:12px}.wb-modal-images{gap:8px}.wb-modal img{max-height:65vh}}\n";
+
+;globalThis.__original={get rgbToHex(){return rgbToHex},get hexToRgb(){return hexToRgb},get buildTwoTonePalette(){return buildTwoTonePalette},get resolveTwoTonePalette(){return resolveTwoTonePalette},get COLOR_FAMILIES(){return COLOR_FAMILIES},get THEME_CATEGORIES(){return THEME_CATEGORIES},get SMART_THEMES(){return SMART_THEMES},get MANUAL_COLOR_PRESETS(){return MANUAL_COLOR_PRESETS},get App(){return App},get WORKBENCH_STYLES(){return WORKBENCH_STYLES},createApp:()=>App()};

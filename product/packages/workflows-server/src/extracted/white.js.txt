@@ -1,0 +1,447 @@
+// --- API 配置 ---
+const apiKey = ""; // 运行时环境会自动提供
+const MODEL_NAME = "gemini-3.1-flash-image-preview";
+// --- 配置与常量 ---
+const BG_MODES = [
+    {
+        id: 'studio-white',
+        name: '纯净白底',
+        desc: '最标准的批发/电商图',
+        hex: '#FFFFFF',
+        prompt: 'Transform this casual clothing photo into a professional ghost mannequin product shot on a pure white studio background. The garment should appear as if it is being worn by an invisible person, showing the 3D hollow shape, inner collar, and natural volume. Remove hangers, hands, and all background clutter. Symmetrical and crisp edges.'
+    },
+    {
+        id: 'studio-grey',
+        name: '经典冷灰',
+        desc: '更有质感的档口风格',
+        hex: '#F0F0F0',
+        prompt: 'Transform this casual clothing photo into a professional ghost mannequin product shot on a solid light grey studio background. The garment should appear as if it is being worn by an invisible person, maintaining its 3D volume and interior details. Remove all original background elements. High-end fashion editorial quality.'
+    },
+    {
+        id: 'studio-sand',
+        name: '高级杏色',
+        desc: '温柔韩系/法式质感',
+        hex: '#F5F2ED',
+        prompt: 'Transform this casual clothing photo into a professional ghost mannequin product shot on a solid sand beige/almond background. The garment should appear as if it is being worn by an invisible person with natural fabric folds and volume. Clean studio lighting, high-end fashion catalog style.'
+    }
+];
+const App = () => {
+    // 基础状态
+    let selectedFile = __initial("selectedFile", () => null), setSelectedFile = value => {
+        selectedFile = typeof value === "function" ? value(selectedFile) : value;
+        __states["selectedFile"] = selectedFile;
+    };
+    let previewUrl = __initial("previewUrl", () => null), setPreviewUrl = value => {
+        previewUrl = typeof value === "function" ? value(previewUrl) : value;
+        __states["previewUrl"] = previewUrl;
+    };
+    let base64Image = __initial("base64Image", () => null), setBase64Image = value => {
+        base64Image = typeof value === "function" ? value(base64Image) : value;
+        __states["base64Image"] = base64Image;
+    };
+    let selectedBg = __initial("selectedBg", () => 'studio-white'), setSelectedBg = value => {
+        selectedBg = typeof value === "function" ? value(selectedBg) : value;
+        __states["selectedBg"] = selectedBg;
+    };
+    let isDragging = __initial("isDragging", () => false), setIsDragging = value => {
+        isDragging = typeof value === "function" ? value(isDragging) : value;
+        __states["isDragging"] = isDragging;
+    };
+    // AI 生成与进度状态
+    let isGenerating = __initial("isGenerating", () => false), setIsGenerating = value => {
+        isGenerating = typeof value === "function" ? value(isGenerating) : value;
+        __states["isGenerating"] = isGenerating;
+    };
+    let progress = __initial("progress", () => 0), setProgress = value => {
+        progress = typeof value === "function" ? value(progress) : value;
+        __states["progress"] = progress;
+    };
+    let genStatus = __initial("genStatus", () => "就绪"), setGenStatus = value => {
+        genStatus = typeof value === "function" ? value(genStatus) : value;
+        __states["genStatus"] = genStatus;
+    };
+    let results = __initial("results", () => []), setResults = value => {
+        results = typeof value === "function" ? value(results) : value;
+        __states["results"] = results;
+    };
+    let activeResult = __initial("activeResult", () => null), setActiveResult = value => {
+        activeResult = typeof value === "function" ? value(activeResult) : value;
+        __states["activeResult"] = activeResult;
+    };
+    let errorMessage = __initial("errorMessage", () => ""), setErrorMessage = value => {
+        errorMessage = typeof value === "function" ? value(errorMessage) : value;
+        __states["errorMessage"] = errorMessage;
+    };
+    // 图像调节状态
+    let brightness = __initial("brightness", () => 100), setBrightness = value => {
+        brightness = typeof value === "function" ? value(brightness) : value;
+        __states["brightness"] = brightness;
+    };
+    // 智能处理引擎状态
+    let optimizePage = __initial("optimizePage", () => true), setOptimizePage = value => {
+        optimizePage = typeof value === "function" ? value(optimizePage) : value;
+        __states["optimizePage"] = optimizePage;
+    };
+    let removeWatermark = __initial("removeWatermark", () => true), setRemoveWatermark = value => {
+        removeWatermark = typeof value === "function" ? value(removeWatermark) : value;
+        __states["removeWatermark"] = removeWatermark;
+    };
+    let enhanceDetails = __initial("enhanceDetails", () => true), setEnhanceDetails = value => {
+        enhanceDetails = typeof value === "function" ? value(enhanceDetails) : value;
+        __states["enhanceDetails"] = enhanceDetails;
+    };
+    const fileInputRef = useRef(null);
+    // 文件转换为 Base64 格式
+    const fileToBase64 = (file) => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.onerror = (error) => reject(error);
+        });
+    };
+    // 核心处理文件函数
+    const processFile = async (file) => {
+        if (!file || !file.type.startsWith('image/')) {
+            setErrorMessage("请上传有效的图片文件");
+            return;
+        }
+        setErrorMessage("");
+        const url = URL.createObjectURL(file);
+        setSelectedFile(file);
+        setPreviewUrl(url);
+        setActiveResult(null);
+        setBrightness(100);
+        try {
+            const b64 = await fileToBase64(file);
+            setBase64Image(b64);
+        }
+        catch (err) {
+            setErrorMessage("图片处理失败，请重试");
+        }
+    };
+    // 处理图片选择
+    const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        processFile(file);
+        e.target.value = '';
+    };
+    // 处理拖拽上传逻辑
+    const handleDragOver = (e) => {
+        e.preventDefault();
+        setIsDragging(true);
+    };
+    const handleDragLeave = (e) => {
+        e.preventDefault();
+        setIsDragging(false);
+    };
+    const handleDrop = (e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        const file = e.dataTransfer.files[0];
+        processFile(file);
+    };
+    // 触发文件选择
+    const triggerFileInput = () => {
+        if (fileInputRef.current) {
+            fileInputRef.current.click();
+        }
+    };
+    // 带重试机制的 AI 调用
+    const callAIWithRetry = async (prompt, base64, retries = 5) => {
+        for (let i = 0; i < retries; i++) {
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{
+                                parts: [
+                                    { text: prompt },
+                                    { inlineData: { mimeType: "image/png", data: base64 } }
+                                ]
+                            }],
+                        generationConfig: {
+                            responseModalities: ['TEXT', 'IMAGE']
+                        }
+                    })
+                });
+                if (!response.ok)
+                    throw new Error(`HTTP 错误! 状态码: ${response.status}`);
+                const data = await response.json();
+                const generatedBase64 = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                if (generatedBase64)
+                    return `data:image/png;base64,${generatedBase64}`;
+                throw new Error("响应中无图像数据");
+            }
+            catch (err) {
+                if (i === retries - 1)
+                    throw err;
+                const delay = Math.pow(2, i) * 1000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
+    };
+    // 执行生成任务
+    const handleGenerate = async () => {
+        if (!base64Image)
+            return;
+        setErrorMessage("");
+        setIsGenerating(true);
+        setProgress(5);
+        setGenStatus("正在提取服装主体...");
+        // 模拟状态切换动画
+        const statusSequence = [
+            { p: 20, s: "正在重塑 3D 廓形..." },
+            { p: 40, s: "正在强制重置数字化背景..." },
+            { p: 60, s: "正在执行最强去水印流程..." },
+            { p: 80, s: "正在增强面料细节..." },
+            { p: 90, s: "正在进行最后渲染..." }
+        ];
+        let seqIdx = 0;
+        const progressTimer = setInterval(() => {
+            setProgress(prev => {
+                if (seqIdx < statusSequence.length && prev >= statusSequence[seqIdx].p) {
+                    setGenStatus(statusSequence[seqIdx].s);
+                    seqIdx++;
+                }
+                return prev < 95 ? prev + 1 : prev;
+            });
+        }, 150);
+        const bgObj = BG_MODES.find(s => s.id === selectedBg);
+        let finalPrompt = bgObj.prompt;
+        const colorLiteral = bgObj.name.includes('白') ? 'ABSOLUTE PURE DIGITAL WHITE (HEX #FFFFFF)' : bgObj.name.includes('灰') ? 'UNIFORM SOLID LIGHT GREY' : 'UNIFORM SOLID SAND BEIGE';
+        finalPrompt += ` \n\nCRITICAL BACKGROUND OVERRIDE:
+    - You MUST completely discard and paint over the original background, walls, and any environmental light or shadows.
+    - The new background MUST be a 100% digital, flat, solid fill of ${colorLiteral}.
+    - Ensure there are ZERO gray tints, ZERO room textures, and ZERO ambient occlusion from the original photo. The background must be as clean as a vector graphic.`;
+        if (removeWatermark) {
+            finalPrompt += " \n\n- WATERMARK REMOVAL (URGENT): CRITICAL: Completely remove any visible watermarks, logos, text overlays, date stamps, or translucent text from both the clothing surface and the background. The final result must be clean and unbranded.";
+        }
+        if (optimizePage) {
+            finalPrompt += " \n\n- PAGE OPTIMIZATION: Center the garment perfectly in the canvas. Ensure equal padding on all sides for a professional catalog layout. Remove any peripheral distractions.";
+        }
+        if (enhanceDetails) {
+            finalPrompt += " \n\n- DETAIL ENHANCEMENT: Sharpen the fabric texture, enhance the clarity of seams and stitches, and ensure the 3D volume of the invisible mannequin is realistic and crisp.";
+        }
+        try {
+            const generatedUrl = await callAIWithRetry(finalPrompt, base64Image);
+            const newResult = {
+                id: Date.now(),
+                original: previewUrl,
+                generated: generatedUrl,
+                style: selectedBg,
+                styleName: bgObj.name,
+                timestamp: new Date().toLocaleString(),
+            };
+            setResults(prev => [newResult, ...prev]);
+            setActiveResult(newResult);
+            setProgress(100);
+            setGenStatus("完成");
+        }
+        catch (err) {
+            setErrorMessage("生成失败，请检查样衣图片质量或重试。");
+            setGenStatus("失败");
+        }
+        finally {
+            clearInterval(progressTimer);
+            setIsGenerating(false);
+        }
+    };
+    // 处理带亮度的下载
+    const handleDownload = () => {
+        const imageUrl = activeResult ? activeResult.generated : previewUrl;
+        if (!imageUrl)
+            return;
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = imageUrl;
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.filter = `brightness(${brightness}%)`;
+            ctx.drawImage(img, 0, 0);
+            const link = document.createElement('a');
+            link.download = `隐形模特成品-${Date.now()}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        };
+    };
+    let showOriginal = __initial("showOriginal", () => false), setShowOriginal = value => {
+        showOriginal = typeof value === "function" ? value(showOriginal) : value;
+        __states["showOriginal"] = showOriginal;
+    };
+    const clearImage = () => { setSelectedFile(null); setPreviewUrl(null); setBase64Image(null); setActiveResult(null); setBrightness(100); setShowOriginal(false); };
+    const garment = (small = false) => (React.createElement("svg", { viewBox: "0 0 420 430", fill: "none", role: "img", "aria-label": "\u5976\u6CB9\u8272\u9488\u7EC7\u886B\u7ACB\u4F53\u793A\u610F\u56FE", className: small ? 'fm-garment small' : 'fm-garment' },
+        React.createElement("defs", null,
+            React.createElement("linearGradient", { id: small ? 'knitSmall' : 'knit', x1: "90", y1: "100", x2: "340", y2: "320", gradientUnits: "userSpaceOnUse" },
+                React.createElement("stop", { stopColor: "#e5dfcf" }),
+                React.createElement("stop", { offset: ".36", stopColor: "#f7f3e9" }),
+                React.createElement("stop", { offset: ".7", stopColor: "#e8e1d2" }),
+                React.createElement("stop", { offset: "1", stopColor: "#c6bcaa" })),
+            React.createElement("pattern", { id: small ? 'ribSmall' : 'rib', width: "5", height: "6", patternUnits: "userSpaceOnUse" },
+                React.createElement("path", { d: "M2 0v6", stroke: "#998b73", strokeOpacity: ".15", strokeWidth: ".8" })),
+            React.createElement("filter", { id: small ? 'shadowSmall' : 'shadow', x: "-30%", y: "-20%", width: "160%", height: "150%" },
+                React.createElement("feDropShadow", { dx: "0", dy: "12", stdDeviation: "12", floodColor: "#645741", floodOpacity: ".14" }))),
+        React.createElement("g", { filter: `url(#${small ? 'shadowSmall' : 'shadow'})` },
+            React.createElement("path", { d: "M159 67Q210 51 261 67L311 95 372 231 323 258 279 179 286 354Q210 372 134 354L141 179 97 258 48 231 109 95Z", fill: `url(#${small ? 'knitSmall' : 'knit'})`, stroke: "#d3cab9" }),
+            React.createElement("path", { d: "M159 67Q210 51 261 67L311 95 372 231 323 258 279 179 286 354Q210 372 134 354L141 179 97 258 48 231 109 95Z", fill: `url(#${small ? 'ribSmall' : 'rib'})` }),
+            React.createElement("path", { d: "M170 64Q210 48 250 64Q246 108 210 111Q174 108 170 64Z", fill: "#b7aa93", stroke: "#c6baa6", strokeWidth: "5" }),
+            React.createElement("path", { d: "M170 64Q173 107 210 111Q246 108 250 64", stroke: "#e6dece", strokeWidth: "12" }),
+            React.createElement("path", { d: "M139 330Q210 344 283 330L286 354Q210 372 134 354Z", fill: "#d7cebd" }),
+            React.createElement("path", { d: "M139 330Q210 344 283 330L286 354Q210 372 134 354Z", fill: `url(#${small ? 'ribSmall' : 'rib'})` }),
+            React.createElement("path", { d: "m50 222 49 25-7 14-49-26Z M321 247l49-25 7 13-49 26Z", fill: "#d6cbb8" }),
+            React.createElement("path", { d: "m142 172 6-60m130 60-6-60M154 313l8-100m104 100-8-100", stroke: "#bbad96", strokeOpacity: ".26", strokeWidth: "3" }))));
+    const customStyles = `
+  .fm{display:flow-root;--ink:#282b24;--muted:#85877e;--line:#e9e9e2;--olive:#6c7853; color:var(--ink);background:#f7f8f4;min-height:100vh;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;box-sizing:border-box}
+  .fm *{box-sizing:border-box}.fm button,.fm input{font:inherit}.fm button{cursor:pointer}.fm button:disabled{cursor:not-allowed;opacity:.45}.fm button,.fm a,.fm input{ -webkit-tap-highlight-color:transparent}.fm button:focus-visible,.fm a:focus-visible,.fm input:focus-visible{outline:2px solid var(--olive);outline-offset:4px}.fm button{color:inherit}.fm button,.fm a{transition:background .18s,transform .18s,color .18s}.fm button:hover:not(:disabled){transform:translateY(-1px)}.fm button{border:0;background:none}.fm a{text-decoration:none;color:inherit}.fm h1,.fm h2,.fm h3,.fm p{margin:0}.fm svg{flex-shrink:0}.fm .fm-hidden{display:none}.fm-shell{max-width:1440px;margin:auto;padding:0 48px}.fm-header{height:90px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:24px}.fm-brand{flex-shrink:0;display:flex;align-items:center;gap:11px}.fm-brand b{font:29px/1 Georgia,serif;letter-spacing:2px}.fm-brand-icon{display:grid;place-items:center;width:32px;height:36px;color:var(--olive)}.fm-brand small{font-size:10px;letter-spacing:2px;color:var(--muted);display:block;margin-top:5px}.fm-workshop-label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}.fm-nav{display:flex;gap:32px;height:100%;align-items:center}.fm-nav button{white-space:nowrap;height:100%;position:relative;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;padding:0 2px}.fm-nav button.active{color:var(--ink)}.fm-nav button.active:after{content:'';position:absolute;bottom:-1px;height:2px;background:var(--olive);left:0;right:0}.fm-header-end{display:flex;align-items:center;gap:22px;color:var(--muted);font-size:11px}.fm-status{display:flex;align-items:center;gap:7px}.fm-dot{width:5px;height:5px;background:#849767;border-radius:50%}.fm-profile{border:1px solid #dedfd5!important;border-radius:50%;width:31px;height:31px;font-family:Georgia,serif!important}.fm-intro{display:flex;justify-content:space-between;align-items:end;margin:37px 0 28px;gap:20px}.fm-eyebrow{font-size:10px;letter-spacing:2.3px;color:var(--olive);display:flex;align-items:center;gap:8px;margin-bottom:11px}.fm-intro h1{font-size:30px;font-weight:500;letter-spacing:-1px;line-height:1.4}.fm-intro h1 span{color:var(--olive)}.fm-intro p{color:var(--muted);font-size:12px;margin-top:10px}.fm-help{display:flex;gap:7px;align-items:center;font-size:11px!important;color:var(--muted)!important;padding-bottom:3px}.fm-workspace{margin-top:28px;display:grid;grid-template-columns:minmax(0,1fr) 302px;gap:24px;align-items:start}.fm-panel{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}.fm-panel-head{height:58px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 24px}.fm-panel-head h2{font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px}.fm-kicker{font-size:9px;letter-spacing:1.6px;color:#9c9e93}.fm-head-actions{display:flex;gap:15px;color:var(--muted)}.fm-head-actions button{padding:0;display:flex;align-items:center;gap:5px;font-size:11px}.fm-stage{min-height:428px;position:relative;display:flex;align-items:center;justify-content:center;margin:16px;background:#f7f7f3;border:1px dashed #d9ddcf;border-radius:9px;overflow:hidden}.fm-stage.dragging{background:#eff2e7;border-color:var(--olive)}.fm-empty{width:100%;display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:24px 34px;gap:20px}.fm-upload-copy{display:flex;flex-direction:column;align-items:flex-start}.fm-upload-icon{width:46px;height:46px;background:#fff;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;color:var(--olive);margin-bottom:22px}.fm-upload-copy h3{font-size:21px;font-weight:500;letter-spacing:-.5px}.fm-upload-copy p{font-size:11px;color:var(--muted);line-height:1.9;margin-top:9px}.fm-primary{display:flex;justify-content:center;align-items:center;gap:9px;border-radius:7px;background:var(--ink)!important;color:white!important;font-size:12px!important;padding:12px 20px!important}.fm-primary:hover:not(:disabled){background:#424a36!important}.fm-upload-copy .fm-primary{margin:23px 0 12px}.fm-upload-copy small{font-size:9px;letter-spacing:.4px;color:#9a9d90}.fm-example{position:relative;align-self:stretch;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center}.fm-example:before{content:'';position:absolute;width:210px;height:210px;max-width:100%;background:#ecece3;border-radius:50%}.fm-garment{position:relative;width:100%;max-width:290px;height:auto}.fm-example-label{font-size:9px;letter-spacing:1.5px;color:#898c7f;display:flex;align-items:center;gap:6px;position:relative}.fm-stage-note{position:absolute;top:16px;right:17px;font-size:8px;letter-spacing:1.5px;color:#a3a596}.fm-preview{display:block;width:100%;height:428px;object-fit:contain;padding:30px;transition:filter .25s}.fm-preview-toolbar{position:absolute;bottom:15px;display:flex;gap:6px;padding:5px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 15px #282b2408}.fm-preview-toolbar button{display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:11px;border-radius:4px}.fm-preview-toolbar .active{background:#f0f1e9;color:var(--olive)}.fm-stage-footer{display:flex;justify-content:space-between;padding:0 23px 18px;color:var(--muted);font-size:10px;gap:10px}.fm-stage-footer span{display:flex;gap:5px;align-items:center}.fm-progress{position:absolute;inset:0;background:#f7f8f2eb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:17px;padding:30px;text-align:center}.fm-spin{animation:fm-spin 2s linear infinite}.fm-progress-track{width:230px;max-width:100%;height:3px;background:#dedfce;border-radius:4px;overflow:hidden}.fm-progress-track i{display:block;height:100%;background:var(--olive);transition:width .3s}.fm-progress p{font-size:12px}.fm-progress small{font-size:10px;color:var(--muted)}.fm-section-title{display:flex;align-items:center;justify-content:space-between;margin:23px 0 12px}.fm-section-title h3{font-size:12px;font-weight:500}.fm-recent-empty{border:1px solid var(--line);border-radius:9px;padding:20px;display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:11px}.fm-recent-empty span{display:flex;gap:8px;align-items:center}.fm-thumbs{display:flex;gap:10px;overflow-x:auto;padding:4px}.fm-thumb{width:78px;height:86px;border:1px solid var(--line)!important;flex-shrink:0;border-radius:8px;overflow:hidden;background:white!important}.fm-thumb.active{border-color:var(--olive)!important}.fm-thumb img{width:100%;height:100%;object-fit:contain}.fm-controls{padding:23px}.fm-control-section+.fm-control-section{border-top:1px solid var(--line);margin-top:23px;padding-top:22px}.fm-control-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}.fm-control-heading h3{font-size:12px;font-weight:500;display:flex;align-items:center;gap:7px}.fm-step{font-family:Georgia,serif;font-size:12px;color:#989d89}.fm-style-options{display:flex;gap:8px}.fm-style{flex:1;min-width:0;text-align:center;border:1px solid var(--line)!important;border-radius:7px;padding:6px!important}.fm-style.active{border-color:var(--olive)!important;background:#f9faf6!important}.fm-swatch{height:53px;border:1px solid #e9e7e1;border-radius:3px;position:relative;display:grid;place-items:center}.fm-swatch svg{color:var(--olive);background:white;border-radius:50%}.fm-style small{display:block;font-size:9px;margin-top:8px;margin-bottom:2px;white-space:nowrap}.fm-setting-hint{font-size:9px;color:var(--muted);margin-top:10px!important}.fm-range{width:100%;height:3px;accent-color:var(--olive);cursor:pointer;margin:8px 0 13px}.fm-range-labels{display:flex;justify-content:space-between;font-size:9px;color:#9da092}.fm-value{font-size:10px;font-variant-numeric:tabular-nums;color:var(--olive);background:#f0f2e9;padding:2px 7px;border-radius:4px}.fm-toggle-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 0!important;font-size:11px!important;text-align:left}.fm-toggle-row span{display:flex;align-items:center;gap:5px}.fm-toggle{width:27px;height:16px;border-radius:20px;background:#dedfd8;padding:3px;display:flex;align-items:center}.fm-toggle i{width:10px;height:10px;background:white;border-radius:50%;transition:transform .2s}.fm-toggle.on{background:var(--olive)}.fm-toggle.on i{transform:translateX(11px)}.fm-always{font-size:8px;color:var(--olive);background:#eff2e7;padding:2px 5px;border-radius:3px}.fm-generate{width:100%;margin-top:23px;min-height:45px}.fm-generate-note{text-align:center;font-size:9px!important;color:var(--muted);margin-top:10px!important}.fm-note{display:flex;align-items:flex-start;gap:9px;margin:14px 6px;color:#939786;font-size:10px;line-height:1.8}.fm-error{padding:12px;background:#faf0ed;border:1px solid #efd9d0;border-radius:8px;color:#a25640;font-size:11px;display:flex;gap:8px;margin-top:12px}.fm-bottom{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:40px;padding:22px 0 26px;font-size:9px;color:#9c9f91;letter-spacing:.4px}.fm-bottom span{display:flex;gap:7px;align-items:center}.fm-guide{border:1px solid #dae0cb;background:#f0f3e8;border-radius:8px;padding:15px 20px;display:flex;align-items:start;gap:12px;margin-bottom:20px;font-size:12px;line-height:1.9}.fm-guide p{flex:1}.fm-mobile-label{display:none}@keyframes fm-spin{to{transform:rotate(360deg)}}@media(min-width:1600px){.fm-shell{max-width:1480px}.fm-stage{min-height:480px}.fm-preview{height:480px}.fm-empty{padding:30px 50px}.fm-garment{max-width:340px}}
+  @media(max-width:1100px){.fm-shell{padding:0 28px}.fm-workspace{grid-template-columns:minmax(0,1fr) 280px;gap:18px}.fm-empty{padding:25px;gap:0}.fm-upload-copy h3{font-size:18px}.fm-stage{min-height:420px}.fm-header-end .fm-status{display:none}.fm-controls{padding:20px}.fm-intro h1{font-size:27px}}
+  @media(max-width:800px){.fm-shell{padding:0 20px}.fm-header{height:75px;gap:10px}.fm-brand b{font-size:23px}.fm-brand small{font-size:8px}.fm-nav{gap:20px}.fm-header-end{display:none}.fm-workspace{grid-template-columns:1fr}.fm-intro{margin-top:28px}.fm-intro h1{font-size:25px}.fm-controls{display:grid;grid-template-columns:1fr 1fr;gap:20px}.fm-control-section+.fm-control-section{margin:0;border:0;padding:0}.fm-control-section:last-of-type{border-top:1px solid var(--line);padding-top:18px;grid-column:1/-1}.fm-generate{grid-column:1/-1;margin:0}.fm-generate-note{grid-column:1/-1;margin-top:-12px!important}.fm-control-section:last-of-type .fm-toggle-row{padding:7px 0!important}.fm-note{margin:12px 3px}.fm-stage{min-height:370px}.fm-bottom{margin-top:26px}.fm-empty{padding:25px 35px}.fm-garment{max-width:260px}}
+  @media(max-width:480px){.fm-shell{padding:0 16px}.fm-brand{gap:5px}.fm-brand-icon{width:25px}.fm-brand b{font-size:22px}.fm-brand small{letter-spacing:1px;font-size:7px}.fm-nav{gap:12px}.fm-nav button{font-size:10px;gap:4px}.fm-nav svg{width:14px}.fm-intro{align-items:start;margin:25px 0 20px}.fm-intro h1{font-size:23px}.fm-intro p{font-size:11px;max-width:240px;line-height:1.8}.fm-help{font-size:0!important;margin-top:33px}.fm-help svg{width:17px;height:17px}.fm-eyebrow{font-size:8px;margin-bottom:8px}.fm-panel-head{padding:0 16px;height:51px}.fm-kicker{font-size:8px}.fm-empty{grid-template-columns:1fr;padding:20px 22px 30px;text-align:center;gap:0}.fm-upload-copy{align-items:center;order:2}.fm-upload-icon{display:none}.fm-example{min-height:150px;order:1;margin-bottom:5px}.fm-example:before{height:140px;width:140px}.fm-garment{width:175px;height:175px}.fm-example-label{font-size:7px;margin-top:-13px}.fm-upload-copy h3{font-size:20px;margin-top:10px}.fm-upload-copy .fm-primary{margin-top:18px;width:100%;margin-bottom:9px}.fm-upload-copy p{font-size:10px;margin-top:6px}.fm-stage{margin:12px;min-height:390px}.fm-stage-note{font-size:7px;top:10px;right:10px}.fm-stage-footer{font-size:8px;padding:0 16px 14px}.fm-controls{gap:18px;padding:18px}.fm-control-heading h3{font-size:11px}.fm-style-options{gap:5px}.fm-style{padding:4px!important}.fm-style small{font-size:8px}.fm-swatch{height:43px}.fm-setting-hint{font-size:8px}.fm-control-heading{margin-bottom:13px}.fm-recent-empty{font-size:9px;padding:17px 12px}.fm-bottom{font-size:8px;gap:15px}.fm-bottom>span:last-child{display:none}.fm-preview{height:390px;padding:20px}.fm-head-actions{gap:10px}}
+  @media(prefers-reduced-motion:reduce){.fm *{animation:none!important;transition:none!important}}
+  `;
+    return {
+        get selectedFile() {
+            return selectedFile;
+        },
+        get setSelectedFile() {
+            return setSelectedFile;
+        },
+        get previewUrl() {
+            return previewUrl;
+        },
+        get setPreviewUrl() {
+            return setPreviewUrl;
+        },
+        get base64Image() {
+            return base64Image;
+        },
+        get setBase64Image() {
+            return setBase64Image;
+        },
+        get selectedBg() {
+            return selectedBg;
+        },
+        get setSelectedBg() {
+            return setSelectedBg;
+        },
+        get isDragging() {
+            return isDragging;
+        },
+        get setIsDragging() {
+            return setIsDragging;
+        },
+        get isGenerating() {
+            return isGenerating;
+        },
+        get setIsGenerating() {
+            return setIsGenerating;
+        },
+        get progress() {
+            return progress;
+        },
+        get setProgress() {
+            return setProgress;
+        },
+        get genStatus() {
+            return genStatus;
+        },
+        get setGenStatus() {
+            return setGenStatus;
+        },
+        get results() {
+            return results;
+        },
+        get setResults() {
+            return setResults;
+        },
+        get activeResult() {
+            return activeResult;
+        },
+        get setActiveResult() {
+            return setActiveResult;
+        },
+        get errorMessage() {
+            return errorMessage;
+        },
+        get setErrorMessage() {
+            return setErrorMessage;
+        },
+        get brightness() {
+            return brightness;
+        },
+        get setBrightness() {
+            return setBrightness;
+        },
+        get optimizePage() {
+            return optimizePage;
+        },
+        get setOptimizePage() {
+            return setOptimizePage;
+        },
+        get removeWatermark() {
+            return removeWatermark;
+        },
+        get setRemoveWatermark() {
+            return setRemoveWatermark;
+        },
+        get enhanceDetails() {
+            return enhanceDetails;
+        },
+        get setEnhanceDetails() {
+            return setEnhanceDetails;
+        },
+        get fileInputRef() {
+            return fileInputRef;
+        },
+        get fileToBase64() {
+            return fileToBase64;
+        },
+        get processFile() {
+            return processFile;
+        },
+        get handleFileChange() {
+            return handleFileChange;
+        },
+        get handleDragOver() {
+            return handleDragOver;
+        },
+        get handleDragLeave() {
+            return handleDragLeave;
+        },
+        get handleDrop() {
+            return handleDrop;
+        },
+        get triggerFileInput() {
+            return triggerFileInput;
+        },
+        get callAIWithRetry() {
+            return callAIWithRetry;
+        },
+        get handleGenerate() {
+            return handleGenerate;
+        },
+        get handleDownload() {
+            return handleDownload;
+        },
+        get showOriginal() {
+            return showOriginal;
+        },
+        get setShowOriginal() {
+            return setShowOriginal;
+        },
+        get clearImage() {
+            return clearImage;
+        },
+        get garment() {
+            return garment;
+        },
+        get customStyles() {
+            return customStyles;
+        }
+    };
+};
+
+;globalThis.__original={get MODEL_NAME(){return MODEL_NAME},get BG_MODES(){return BG_MODES},get App(){return App},createApp:()=>App()};

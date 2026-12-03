@@ -1,0 +1,1 @@
+{"name":"@zhixu/contracts","version":"1.0.0","private":true,"type":"module","exports":{".":"./src/index.ts","./production":"./src/production-data.ts"},"scripts":{"typecheck":"tsc -p tsconfig.json"},"dependencies":{"zod":"^4.6.7"}}

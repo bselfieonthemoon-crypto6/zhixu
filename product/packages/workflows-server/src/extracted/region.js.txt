@@ -1,0 +1,938 @@
+const apiKey = "";
+const MODEL_NAME = "gemini-3.1-flash-image";
+const MAX_ANNOTATIONS = 8;
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_FILE_SIZE = 15 * 1024 * 1024;
+const MAX_EDGE = 2048;
+const clamp01 = value => Math.max(0, Math.min(1, Number(value)));
+function normalizeRect(region) {
+    if (!region || ['x', 'y', 'width', 'height'].some(key => !Number.isFinite(region[key]))) {
+        throw new Error('批注范围无效，请重新框选。');
+    }
+    const { x, y, width, height } = region;
+    if (x < 0 || y < 0 || width < 0.01 || height < 0.01 || x > 1 || y > 1 || x + width > 1.000001 || y + height > 1.000001) {
+        throw new Error('批注范围需在图片内，且宽高至少为图片的 1%。');
+    }
+    return { x, y, width: Math.min(width, 1 - x), height: Math.min(height, 1 - y) };
+}
+function regionFromPoints(start, end) {
+    const ax = clamp01(start?.x);
+    const ay = clamp01(start?.y);
+    const bx = clamp01(end?.x);
+    const by = clamp01(end?.y);
+    return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) };
+}
+function validateAnnotations(annotations) {
+    if (!Array.isArray(annotations) || annotations.length === 0)
+        throw new Error('请至少添加一条修改批注。');
+    if (annotations.length > MAX_ANNOTATIONS)
+        throw new Error(`最多添加 ${MAX_ANNOTATIONS} 条修改批注。`);
+    const ids = new Set();
+    return annotations.map((annotation, index) => {
+        const id = typeof annotation?.id === 'string' ? annotation.id.trim() : '';
+        if (!id || ids.has(id))
+            throw new Error(`批注 ${index + 1} 的编号无效或重复。`);
+        ids.add(id);
+        if (typeof annotation.text !== 'string' || !annotation.text.trim())
+            throw new Error(`请填写批注 ${index + 1} 的修改要求。`);
+        if (annotation.text.length > 600)
+            throw new Error(`批注 ${index + 1} 的修改要求不能超过 600 字。`);
+        return { id, region: normalizeRect(annotation.region), text: annotation.text.trim() };
+    });
+}
+function buildPrompt(annotations) {
+    const items = validateAnnotations(annotations);
+    const list = items.map((item, index) => {
+        const r = item.region;
+        return `${index + 1}. 仅修改原图中的归一化区域 x=${r.x.toFixed(4)}, y=${r.y.toFixed(4)}, width=${r.width.toFixed(4)}, height=${r.height.toFixed(4)}：${item.text}`;
+    }).join('\n');
+    return `你将收到一张无任何批注标记的完整原款图，以及每条批注区域从该原图直接裁出的无标记局部参考图。完整原图是人物、服装、相机、构图、光线、背景和文字的唯一全局依据；局部参考图只帮助观察对应坐标处的细节，不能代替完整原图，也不能决定输出画幅。
+
+请在保持原图尺寸和宽高比的前提下，按编号逐项执行以下客户批注：
+${list}
+
+限制：
+- 不改变相机画幅、裁切、视角、景别、人物身份、脸、姿势或背景。
+- 每条批注只对应同号框选区域；不修改其他框或框外的款式、材质、配色、配件和原图文字。
+- 如果修改轮廓、领型、袖型等会产生局部变形，新轮廓也必须收在对应框内，并自然衔接框边缘。
+- 保留框外像素的任务将由后处理完成；请让框内结果在视觉上尽可能与原图边界连续，不宣称几何或像素级精确。
+- 必须返回一张与完整原图相同画幅、相同宽高比的完整结果图。不要返回局部裁剪、拼图、说明文字、边框、水印、批注数字或定位线。`;
+}
+function loadImage(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('图片无法读取，请重新上传。'));
+        img.src = src;
+    });
+}
+function createCanvas(width, height) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx)
+        throw new Error('当前浏览器无法处理图片。');
+    return { canvas, ctx };
+}
+function transportCanvasResult(canvas, name) {
+    const preview = canvas.toDataURL('image/png');
+    // Keep the lossless PNG for display and final compositing, but avoid sending two
+    // multi-megabyte PNG payloads to the model. JPEG has no alpha, so flatten it on
+    // white explicitly instead of relying on browser-specific transparent-pixel color.
+    const { canvas: transport, ctx } = createCanvas(canvas.width, canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, transport.width, transport.height);
+    ctx.drawImage(canvas, 0, 0);
+    const encoded = transport.toDataURL('image/jpeg', 0.94);
+    return { preview, data: encoded.split(',')[1], mimeType: 'image/jpeg', width: canvas.width, height: canvas.height, ...(name ? { name } : {}) };
+}
+async function readImage(file) {
+    if (!file || !ACCEPTED_TYPES.includes(file.type))
+        throw new Error('请上传 JPG、PNG 或 WebP 图片。');
+    if (file.size > MAX_FILE_SIZE)
+        throw new Error('单张图片不能超过 15MB。');
+    const source = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('读取图片失败，请重试。'));
+        reader.readAsDataURL(file);
+    });
+    const img = await loadImage(source);
+    const factor = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const { canvas, ctx } = createCanvas(img.naturalWidth * factor, img.naturalHeight * factor);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return transportCanvasResult(canvas, file.name);
+}
+async function prepareRegionCrops(image, annotations) {
+    if (!image?.preview)
+        throw new Error('请先上传款式图。');
+    const items = validateAnnotations(annotations);
+    const img = await loadImage(image.preview);
+    const width = image.width || img.naturalWidth;
+    const height = image.height || img.naturalHeight;
+    return items.map((item, index) => {
+        const r = item.region;
+        const sx = r.x * width;
+        const sy = r.y * height;
+        const sw = r.width * width;
+        const sh = r.height * height;
+        const { canvas, ctx } = createCanvas(sw, sh);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        return { ...transportCanvasResult(canvas), index: index + 1, region: r };
+    });
+}
+async function imageFromOutput(output, name = '改款结果.png') {
+    if (!output?.url)
+        throw new Error('缺少可继续修改的结果图。');
+    const img = await loadImage(output.url);
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    if (!width || !height)
+        throw new Error('结果图尺寸无效，无法继续修改。');
+    const { canvas, ctx } = createCanvas(width, height);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    const encoded = canvas.toDataURL('image/jpeg', 0.94);
+    return { preview: output.url, data: encoded.split(',')[1], mimeType: 'image/jpeg', width, height, name };
+}
+async function compositeRegions(image, generated, annotations) {
+    if (!image?.preview || !(generated?.url || generated?.preview))
+        throw new Error('缺少合成所需的图片。');
+    const items = validateAnnotations(annotations);
+    const [source, revision] = await Promise.all([loadImage(image.preview), loadImage(generated.url || generated.preview)]);
+    const sourceWidth = image.width || source.naturalWidth;
+    const sourceHeight = image.height || source.naturalHeight;
+    const revisionWidth = revision.naturalWidth;
+    const revisionHeight = revision.naturalHeight;
+    const sourceRatio = sourceWidth / sourceHeight;
+    const revisionRatio = revisionWidth / revisionHeight;
+    if (!Number.isFinite(revisionRatio) || Math.abs(revisionRatio / sourceRatio - 1) > 0.01) {
+        throw new Error('生成图与原图的画幅比例不一致，为避免批注错位已停止合成，请重试。');
+    }
+    const { canvas, ctx } = createCanvas(sourceWidth, sourceHeight);
+    ctx.drawImage(source, 0, 0, sourceWidth, sourceHeight);
+    ctx.save();
+    ctx.beginPath();
+    for (const { region: r } of items)
+        ctx.rect(r.x * sourceWidth, r.y * sourceHeight, r.width * sourceWidth, r.height * sourceHeight);
+    ctx.clip();
+    ctx.drawImage(revision, 0, 0, revisionWidth, revisionHeight, 0, 0, sourceWidth, sourceHeight);
+    ctx.restore();
+    const url = canvas.toDataURL('image/png');
+    return { url, mimeType: 'image/png', width: canvas.width, height: canvas.height };
+}
+function imageFromResponse(body) {
+    if (body?.promptFeedback?.blockReason)
+        throw new Error(`生成请求未通过检查：${body.promptFeedback.blockReason}`);
+    const parts = body?.candidates?.[0]?.content?.parts || [];
+    const image = parts.find(part => !part.thought && part.inlineData?.data && ACCEPTED_TYPES.includes(part.inlineData.mimeType));
+    if (!image) {
+        const detail = parts.filter(part => part.text && !part.thought).map(part => part.text).join('\n').slice(0, 600);
+        throw new Error(detail || '模型没有返回图片，请调整批注后重试。');
+    }
+    return { url: `data:${image.inlineData.mimeType};base64,${image.inlineData.data}`, mimeType: image.inlineData.mimeType };
+}
+function abortError() {
+    if (typeof DOMException === 'function')
+        return new DOMException('操作已取消。', 'AbortError');
+    const error = new Error('操作已取消。');
+    error.name = 'AbortError';
+    return error;
+}
+function assertActive(signal) {
+    if (signal?.aborted)
+        throw abortError();
+}
+async function generateRevision({ image, annotations, key, model, signal, onStage = () => { }, fetcher = fetch }) {
+    if (!image?.data || !image?.preview)
+        throw new Error('请先上传款式图。');
+    const items = validateAnnotations(annotations);
+    if (!model)
+        throw new Error('未配置生图模型。');
+    assertActive(signal);
+    onStage('preparing');
+    const crops = await prepareRegionCrops(image, items);
+    assertActive(signal);
+    const prompt = buildPrompt(items);
+    const controller = new AbortController();
+    let timedOut = false;
+    const cancel = () => controller.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    if (signal?.aborted)
+        cancel();
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 180000);
+    try {
+        assertActive(signal);
+        onStage('rendering');
+        const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key || '')}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [
+                            { text: prompt },
+                            { text: `完整原图：无任何框线、数字或其他批注标记。输出必须保持完整画幅${image.width && image.height ? `，尺寸为 ${image.width}×${image.height}` : ''}。` },
+                            { inlineData: { mimeType: image.mimeType, data: image.data } },
+                            ...crops.flatMap(crop => [
+                                { text: `批注 ${crop.index} 的无标记局部参考，来自完整原图归一化区域 x=${crop.region.x.toFixed(4)}, y=${crop.region.y.toFixed(4)}, width=${crop.region.width.toFixed(4)}, height=${crop.region.height.toFixed(4)}。此图只供观察局部细节，不能代替完整原图，不能作为输出画幅。` },
+                                { inlineData: { mimeType: crop.mimeType, data: crop.data } }
+                            ])
+                        ] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } })
+        });
+        assertActive(signal);
+        let body;
+        try {
+            body = await response.json();
+        }
+        catch {
+            throw new Error(`服务返回无效数据（HTTP ${response.status}）。`);
+        }
+        assertActive(signal);
+        if (!response.ok) {
+            const label = ({ 400: '请求参数或模型配置不可用', 401: '接口鉴权失败', 403: '接口权限或地区受限', 404: '模型不可用', 429: '请求限流或额度不足', 500: '服务暂时异常', 503: '服务繁忙' })[response.status] || '生成失败';
+            throw new Error(`${label}（HTTP ${response.status}）${body?.error?.message ? '：' + body.error.message.slice(0, 350) : ''}`);
+        }
+        const generated = imageFromResponse(body);
+        onStage('compositing');
+        assertActive(signal);
+        const output = await compositeRegions(image, generated, items);
+        assertActive(signal);
+        onStage('finishing');
+        return output;
+    }
+    catch (error) {
+        if (error?.name === 'AbortError' && timedOut)
+            throw new Error('生成超过 3 分钟，请稍后重试。');
+        if (error instanceof TypeError)
+            throw new Error('无法连接生图服务，请检查网络和运行环境。');
+        throw error;
+    }
+    finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+    }
+}
+const HISTORY_DB = 'customer-annotation-history-v1';
+const HISTORY_STORE = 'versions';
+let historyDBPromise;
+function openHistoryDB() {
+    if (historyDBPromise)
+        return historyDBPromise;
+    historyDBPromise = new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('当前环境不支持本机记录保存。'));
+            return;
+        }
+        const request = indexedDB.open(HISTORY_DB, 1);
+        const timer = setTimeout(() => reject(new Error('本机记录暂时无法打开。')), 5000);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(HISTORY_STORE))
+                db.createObjectStore(HISTORY_STORE, { keyPath: 'id' });
+        };
+        request.onerror = () => { clearTimeout(timer); reject(request.error || new Error('无法打开本机记录。')); };
+        request.onblocked = () => { clearTimeout(timer); reject(new Error('本机记录被其他页面占用，请关闭旧页面后重试。')); };
+        request.onsuccess = () => { clearTimeout(timer); const db = request.result; db.onversionchange = () => { db.close(); historyDBPromise = null; }; resolve(db); };
+    }).catch(error => { historyDBPromise = null; throw error; });
+    return historyDBPromise;
+}
+function validVersion(v) {
+    return !!v && typeof v.id === 'string' && typeof v.label === 'string' && ['original', 'revision'].includes(v.kind) && typeof v.url === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(v.url) && Number.isInteger(v.width) && v.width > 0 && Number.isInteger(v.height) && v.height > 0 && Number.isFinite(v.createdAt) && Number.isFinite(v.order) && Array.isArray(v.annotations) && v.annotations.every(a => a && typeof a.text === 'string' && a.region && ['x', 'y', 'width', 'height'].every(k => Number.isFinite(a.region[k])));
+}
+function createVersion({ image, parentId = null, annotations = [], kind = 'revision', versions = [], id, now = Date.now() }) {
+    const serial = versions.filter(v => v.kind === kind).length + 1;
+    const version = { id: id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `version-${now}-${Math.random().toString(36).slice(2)}`), kind, label: `${kind === 'original' ? '原图' : '改款'} ${String(serial).padStart(2, '0')}`, url: image.url || image.preview, width: image.width, height: image.height, mimeType: (/^data:(image\/(?:png|jpeg|webp));base64,/.exec(image.url || image.preview || '') || [])[1] || 'image/png', parentId, annotations: annotations.map(a => ({ id: a.id, text: a.text, region: { ...a.region } })), name: image.name || '', createdAt: now, order: Math.max(0, ...versions.map(v => v.order || 0)) + 1 };
+    if (!validVersion(version))
+        throw new Error('图片版本数据无效，无法创建记录。');
+    if (kind === 'revision' && !versions.some(v => v.id === parentId))
+        throw new Error('找不到本次改款的基础版本。');
+    return version;
+}
+function versionResult(version, versions) {
+    const parent = versions.find(v => v.id === version.parentId);
+    return { ...version, source: version.parentId ? (parent?.url || null) : version.url, parentLabel: version.parentId ? (parent?.label || '原款记录缺失') : null };
+}
+async function loadVersions() {
+    const db = await openHistoryDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(HISTORY_STORE, 'readonly'), request = tx.objectStore(HISTORY_STORE).getAll();
+        request.onsuccess = () => resolve(request.result.filter(validVersion).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt));
+        request.onerror = () => reject(request.error || new Error('读取改款记录失败。'));
+        tx.onabort = () => reject(tx.error || new Error('读取改款记录失败。'));
+    });
+}
+async function saveVersions(versions) {
+    if (!Array.isArray(versions) || !versions.length || versions.some(v => !validVersion(v)))
+        throw new Error('记录数据无效。');
+    const ids = new Set(versions.map(v => v.id));
+    if (versions.some(v => v.parentId && !ids.has(v.parentId)))
+        throw new Error('缺少改款的基础版本，未保存不完整的记录。');
+    const db = await openHistoryDB();
+    return new Promise((resolve, reject) => {
+        // Commit all in-memory versions together, including any parent whose previous save failed.
+        const tx = db.transaction(HISTORY_STORE, 'readwrite'), store = tx.objectStore(HISTORY_STORE);
+        for (const version of versions)
+            store.put(version);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('保存改款记录失败。'));
+        tx.onabort = () => reject(tx.error || new Error('保存改款记录失败。'));
+    });
+}
+const PAGE_STYLES = ":root{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans SC',sans-serif;background:#f4f3ef;color:#374032;font-size:13px;font-synthesis:none;-webkit-font-smoothing:antialiased}*{box-sizing:border-box}body{margin:0}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;transition:background .15s,border-color .15s}button:disabled{opacity:.4;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #84976d;outline-offset:3px}button svg{flex-shrink:0}button:not(:disabled):hover{filter:brightness(.97)}.annotation-app{display:grid;grid-template-columns:278px minmax(0,1fr) minmax(0,1fr);gap:14px;padding:16px;width:100%;min-height:100dvh;align-items:stretch}.notes-panel,.canvas-panel,.result-panel{border:1px solid #dee2d6;border-radius:14px;background:#fff;min-width:0;overflow:hidden;display:flex;flex-direction:column}.panel-heading{display:flex;align-items:center;justify-content:space-between;padding:14px 17px;border-bottom:1px solid #ebede5;min-height:58px;gap:8px;font-size:12px;font-weight:500;flex-shrink:0}.panel-heading>span{display:flex;gap:7px;align-items:center;white-space:nowrap}.panel-heading i{font-style:normal;font-size:10px;font-variant-numeric:tabular-nums;background:#f0f3e9;color:#8d9b7c;border-radius:5px;padding:3px 5px;margin-left:3px}.heading-dot{display:block;width:6px;height:6px;border-radius:2px;background:#7b8a67}.heading-actions{display:flex;align-items:center;gap:6px;min-width:0}.icon-button{display:inline-flex;align-items:center;justify-content:center;padding:6px;background:transparent;border-radius:6px;color:#8a947e}.icon-button:not(:disabled):hover{background:#f1f4eb}.text-button{background:transparent;color:#879479;display:inline-flex;align-items:center;gap:4px;font-size:10px;white-space:nowrap;padding:5px}.clear-notes{color:#a1a997}.notes-list{padding:13px;display:flex;flex-direction:column;gap:11px;flex:1;min-height:260px;max-height:calc(100dvh - 230px);overflow:auto;scrollbar-width:thin;scrollbar-color:#e1e6d8 transparent}.note-card{border:1px solid #e5e8de;border-radius:9px;padding:11px;background:#fdfdfb;flex-shrink:0;transition:border-color .15s}.note-card.selected{border-color:#a8b895;background:#fcfdf9;box-shadow:0 0 0 .4px #b7c4a4}.note-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}.note-select{display:flex;align-items:center;gap:7px;background:none;padding:0;font-size:11px;font-weight:500}.note-number{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:#eef2e5;color:#71845a;font-size:10px}.note-card.selected .note-number{color:#fff;background:#819369}.note-heading .icon-button{color:#a1aa95;padding:3px}.note-card textarea{width:100%;display:block;resize:vertical;border:1px solid #e4e8db;background:white;border-radius:6px;padding:9px;font-size:11px;line-height:1.65;min-height:76px;max-height:180px;outline-offset:1px}.note-card textarea::placeholder{color:#b4bbaa;font-size:10px}.note-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:8px;color:#abb39f;font-size:9px}.redraw{display:flex;align-items:center;gap:4px;font-size:10px;background:none;padding:2px 0;color:#98a28b}.redraw.active{color:#667b4a}.notes-empty{min-height:240px;display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;color:#a8b19c;gap:9px;text-align:center}.notes-empty strong{font-size:12px;font-weight:400;color:#939f85}.notes-empty>span:last-child{font-size:10px}.empty-box-icon{display:grid;place-items:center;width:54px;height:54px;border:1px solid #e4e9db;background:#f7f9f2;border-radius:13px;margin-bottom:7px;color:#aab79c}.notes-footer{padding:14px;margin-top:auto;border-top:1px solid #edf0e6;flex-shrink:0}.submit-row{display:flex;gap:7px}.primary{background:#687d52;color:#fff;border:1px solid #687d52;border-radius:8px;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:500;min-height:43px}.primary:disabled{opacity:1;background:#b3bca6;border-color:#b3bca6;color:#f6f8f1}.generate{width:100%;min-width:0}.generate>svg:first-child{margin-right:auto}.generate>svg:last-child{margin-left:auto}.secondary{border:1px solid #e1e6d8;background:white;border-radius:7px;padding:7px 9px;font-size:10px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}.submit-hint{font-size:9px;color:#a7b096;margin-top:10px;text-align:center;min-height:13px;line-height:1.5}.undo-button{display:flex;align-items:center;gap:5px;color:#8b9b78;font-size:10px;background:#f6f8f1;width:100%;justify-content:center;padding:7px;border-radius:6px;margin-bottom:10px}.error-message{display:flex;gap:6px;align-items:flex-start;padding:9px;background:#fff6ef;color:#a36c4f;border:1px solid #eeded0;border-radius:7px;font-size:10px;line-height:1.7;overflow-wrap:anywhere;max-height:130px;overflow:auto;margin-bottom:10px}.error-message svg{flex-shrink:0;margin-top:2px}.image-file{max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:400;color:#a6af99}.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.source-stage{position:relative;flex:1;margin:14px;min-height:480px;display:flex;align-items:center;justify-content:center;background:#f8f9f4;border:1px dashed #e0e5d5;border-radius:10px;overflow:hidden;padding:15px;transition:background .15s,border .15s}.source-stage.has-image{border-style:solid;background:#f6f7f2}.source-stage.drag-over{border-color:#7b9160;background:#eef4e3}.upload-empty{position:absolute;inset:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;color:#a4ae96;padding:20px}.upload-empty strong{font-weight:500;font-size:13px;color:#89977a}.upload-empty>span{font-size:10px}.upload-empty small{font-size:9px;margin-top:12px;color:#b2b9a9}.upload-icon{display:grid;place-items:center;width:62px;height:62px;border:1px solid #e0e7d4;border-radius:16px;background:#eff3e8;color:#93a57c;margin-bottom:8px}.image-surface{display:inline-block;position:relative;max-width:100%;line-height:0;cursor:crosshair;touch-action:none;user-select:none}.image-surface.locked{cursor:wait}.image-surface img{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100dvh - 180px);user-select:none;-webkit-user-drag:none}.region-box{position:absolute;border:1.5px solid #90a974;background:#8eab6a0c;pointer-events:none;z-index:2}.region-box.active{border-color:#607c40;background:#8eab6a16;box-shadow:0 0 0 .4px #607c40}.region-box.draft{border-style:dashed;background:#8cab6422;z-index:4}.region-index{position:absolute;top:3px;left:3px;line-height:20px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 4px;border-radius:4px;background:#91a778;color:#fff;font-size:10px;pointer-events:auto;box-shadow:0 1px 4px #334a2520}.active .region-index{background:#657f48}.region-box.draft .region-index{pointer-events:none}.redrawing .region-index{pointer-events:none}.corner{position:absolute;width:5px;height:5px;border:1px solid #6a854d;background:white}.c1{top:-3px;left:-3px}.c2{top:-3px;right:-3px}.c3{bottom:-3px;right:-3px}.c4{bottom:-3px;left:-3px}.image-surface.locked .region-index{pointer-events:none}.redraw-banner{position:absolute;left:10px;right:10px;bottom:10px;border:1px solid #d7e3c7;background:#f4f8ecef;color:#7c8f67;padding:8px 10px;border-radius:6px;font-size:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;z-index:6}.redraw-banner button{background:none;color:#697e51;font-size:10px;padding:2px}.canvas-footer,.result-footer{padding:0 16px 15px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9px;color:#a7b097;line-height:1.5}.canvas-footer>span:first-child{display:flex;align-items:center;gap:4px}.canvas-footer>span:last-child{color:#b1b8a6}.result-stage{flex:1;position:relative;margin:14px;min-height:480px;display:flex;align-items:center;justify-content:center;border:1px solid #eaeee2;background:#fafbf7;border-radius:10px;overflow:hidden}.result-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;color:#b0baa3}.result-empty strong{font-size:12px;font-weight:400;color:#9aa78a}.result-empty>span:last-child{font-size:10px}.result-placeholder{position:relative;margin-bottom:12px;display:grid;place-items:center;width:90px;height:103px;border:1px solid #e2e8d8;border-radius:13px;background:#f2f5ec;color:#c2ccb4;transform:rotate(-4deg)}.result-placeholder>svg{width:45px;height:45px;opacity:.8}.result-placeholder i{display:grid;place-items:center;position:absolute;bottom:-9px;right:-9px;width:30px;height:30px;background:#fff;border:1px solid #e0e7d4;border-radius:50%;color:#a4b58c;transform:rotate(4deg)}.result-image{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;width:100%;padding:14px;background:transparent;cursor:zoom-in}.result-image img{max-width:100%;max-height:100%;object-fit:contain;user-select:none}.result-mode{display:flex;align-items:center;justify-content:space-between;padding:12px 15px 0;gap:8px}.mode-buttons{display:flex;gap:2px;padding:3px;background:#f2f5ec;border-radius:6px}.mode-buttons button{font-size:10px;padding:4px 13px;background:transparent;color:#a0ac91;border-radius:4px}.mode-buttons button.active{background:white;color:#6f8457;box-shadow:0 1px 3px #3147230b}.result-mode>span{display:flex;align-items:center;gap:4px;font-size:9px;color:#a2ae92}.changed-hint{color:#9e8864}.side-comparison{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;background:#e0e7d5;gap:1px}.side-comparison figure{margin:0;background:#fafbf7;min-width:0;position:relative}.side-comparison figure img{position:absolute;inset:36px 8px 12px;width:calc(100% - 16px);height:calc(100% - 48px);object-fit:contain;user-select:none}.side-comparison figcaption{position:absolute;top:12px;left:12px;font-size:9px;color:#8e9e7b}.busy-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;background:#f6f9f0d9;backdrop-filter:blur(2px);color:#7a8f60;font-size:11px;z-index:5}.spinner{display:inline-block;width:16px;height:16px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0}@keyframes spin{to{transform:rotate(360deg)}}.preview-dialog{border:0;padding:0;background:transparent;width:min(1250px,calc(100vw - 24px));height:calc(100dvh - 24px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);border-radius:14px;color:inherit;overflow:hidden}.preview-dialog::backdrop{background:#253020ab;backdrop-filter:blur(5px)}.preview-card{background:white;border:1px solid #dfe5d5;border-radius:14px;height:100%;padding:16px;display:flex;flex-direction:column;overflow:hidden}.preview-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;gap:10px}.preview-head h2{font-size:13px;margin:0;font-weight:500}.zoom-controls{display:flex;align-items:center;margin-left:auto;gap:3px}.zoom-controls .icon-button{border:1px solid #e3e8d8;width:27px;height:27px}.zoom-label{font-size:10px;padding:5px;background:none;color:#82946c;width:47px}.preview-scroll{min-height:0;flex:1;overflow:auto;background:#f6f8f0;overscroll-behavior:contain;border-radius:8px}.zoom-sheet{display:flex;align-items:center;justify-content:center;min-width:100%;min-height:100%}.zoom-sheet img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none}\n@media(min-width:1600px){.annotation-app{grid-template-columns:310px minmax(0,1fr) minmax(0,1fr);padding:20px;gap:18px}.notes-list{padding:17px}.note-card{padding:13px}.note-card textarea{min-height:92px}.source-stage,.result-stage{margin:18px}.panel-heading{padding:17px 20px}.image-file{max-width:145px}}\n@media(max-width:1150px){.annotation-app{grid-template-columns:250px minmax(0,1fr) minmax(0,1fr);padding:12px;gap:10px}.panel-heading{padding:12px;gap:4px;font-size:11px}.image-file{display:none}.source-stage,.result-stage{margin:10px;padding:10px}.canvas-footer,.result-footer{padding:0 12px 12px;flex-wrap:wrap;font-size:8px}.notes-list{padding:11px}.notes-footer{padding:11px}.note-card{padding:9px}.notes-panel .panel-heading{padding:12px 14px}}\n@media(max-width:940px){.annotation-app{grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);grid-template-areas:'canvas notes' 'result result';min-height:100dvh}.canvas-panel{grid-area:canvas}.notes-panel{grid-area:notes}.result-panel{grid-area:result;min-height:560px}.notes-list{max-height:520px}.source-stage{min-height:500px}.image-surface img{max-height:560px}.result-stage{min-height:480px}.canvas-footer{gap:4px;flex-direction:column;align-items:flex-start}.result-footer{font-size:9px}.result-panel .panel-heading{font-size:12px}.result-mode{padding-top:10px}}\n@media(max-width:620px){.annotation-app{display:flex;flex-direction:column;padding:10px;gap:12px}.canvas-panel{order:0}.notes-panel{order:1}.result-panel{order:2}.panel-heading{font-size:12px;min-height:53px;padding:12px 15px}.image-file{display:none}.source-stage{min-height:330px;margin:12px;padding:12px}.source-stage.has-image{min-height:300px}.image-surface img{max-height:460px}.canvas-footer{flex-direction:row;align-items:center;font-size:8px;padding:0 13px 12px}.notes-list{min-height:130px;max-height:440px;padding:13px}.notes-empty{min-height:135px;gap:7px}.notes-empty .empty-box-icon{display:none}.notes-footer{padding:13px}.note-card textarea{font-size:12px}.notes-panel .panel-heading{padding:13px 15px}.note-heading{margin-bottom:8px}.note-card{padding:11px}.primary{min-height:45px}.submit-hint{font-size:10px}.result-panel{min-height:480px}.result-stage{min-height:400px;margin:12px}.result-footer{font-size:8px;padding:0 14px 13px}.preview-head{gap:5px;flex-wrap:wrap}.preview-card{padding:13px}.preview-head h2{font-size:12px}.preview-head .text-button{font-size:10px}.zoom-controls{gap:2px}.note-number{width:22px;height:22px}.region-index{min-width:22px;height:22px;line-height:22px;font-size:11px}.error-message{font-size:11px}}\n@media(prefers-reduced-motion:reduce){*{transition:none!important}.spinner{animation-duration:1.8s}}\n\n.continue-panel{padding:0 14px 13px;flex-shrink:0}.continue-button{width:100%;min-height:36px;padding:9px 11px;font-size:11px;background:#f0f5e7;border-color:#c9d8b7;color:#708951}.continue-button>svg:last-child{margin-left:auto}.continue-button>svg:first-child{margin-right:auto}.continue-button:disabled{color:#9dab8a;background:#f4f7ee;border-color:#e2e8d8}.version-notes{margin-top:9px;border:1px solid #e8ecdf;border-radius:6px;padding:8px 10px;color:#8f9d7d;font-size:10px}.version-notes summary{cursor:pointer}.version-notes ol{padding-left:19px;margin:8px 0 2px;line-height:1.7;overflow-wrap:anywhere;max-height:125px;overflow:auto}.history-panel{border-top:1px solid #e9eddf;padding:13px 14px;flex-shrink:0;background:#fcfdf9}.history-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#758961}.history-heading>span{display:flex;align-items:center;gap:6px}.history-heading i{font-size:9px;font-style:normal;border-radius:4px;background:#edf2e4;padding:2px 5px;color:#94a57e}.history-heading>small{font-size:8px;font-weight:400;color:#afb8a2}.history-strip{display:flex;gap:8px;overflow-x:auto;padding:11px 0 3px;scrollbar-width:thin;scrollbar-color:#dce4ce transparent}.history-item{background:white;border:1px solid #e4e9d9;border-radius:7px;padding:5px;min-width:78px;width:78px;flex-shrink:0;text-align:left}.history-item.selected{border-color:#9caf83;box-shadow:0 0 0 .5px #acbd95}.history-thumb{display:flex;align-items:center;justify-content:center;height:66px;position:relative;background:#f5f7ef;border-radius:4px;overflow:hidden}.history-thumb img{width:100%;height:100%;object-fit:contain;user-select:none}.history-thumb>span{position:absolute;bottom:2px;left:2px;right:2px;line-height:1.3;text-align:center;background:#f7faeeeb;font-size:8px;color:#789054;border-radius:3px;padding:2px 0}.history-item strong{font-size:9px;font-weight:500;display:block;padding-top:5px;color:#7e916a}.history-item>small{font-size:8px;color:#adb69d;display:block;padding-top:3px;white-space:nowrap}.history-empty{font-size:10px;color:#b6bea9;padding:12px 0}.storage-warning{font-size:10px;color:#ac8354;background:#fff6e8;border:1px solid #eee1ca;padding:7px;border-radius:5px;line-height:1.6;margin:9px 0 0}.result-panel .result-stage{min-height:360px}@media(max-width:620px){.continue-panel{padding:0 13px 12px}.history-panel{padding:12px 13px}.history-item{width:85px;min-width:85px}.history-thumb{height:72px}.history-item strong{font-size:10px}.history-heading>small{font-size:9px}.result-panel .result-stage{min-height:380px}}\n";
+function Icon({ name, size = 18 }) { const p = { upload: React.createElement(React.Fragment, null,
+        React.createElement("path", { d: "M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4" })), box: React.createElement(React.Fragment, null,
+        React.createElement("path", { d: "M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" }),
+        React.createElement("path", { d: "M9 9h6v6H9z" })), trash: React.createElement(React.Fragment, null,
+        React.createElement("path", { d: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" })), close: React.createElement("path", { d: "m6 6 12 12M6 18 18 6" }), arrow: React.createElement("path", { d: "M4 12h16m-6-6 6 6-6 6" }), download: React.createElement("path", { d: "M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4" }), expand: React.createElement("path", { d: "M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" }), check: React.createElement("path", { d: "m5 12 4 4L19 6" }), edit: React.createElement(React.Fragment, null,
+        React.createElement("path", { d: "m5 15 11-11 4 4L9 19l-5 1zM14 6l4 4" })), undo: React.createElement("path", { d: "m8 4-5 5 5 5M3 9h10a7 7 0 0 1 7 7v4" }), image: React.createElement(React.Fragment, null,
+        React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }),
+        React.createElement("circle", { cx: "8", cy: "8", r: "1" }),
+        React.createElement("path", { d: "m3 17 6-6 4 4 3-3 5 5" })), alert: React.createElement(React.Fragment, null,
+        React.createElement("circle", { cx: "12", cy: "12", r: "9" }),
+        React.createElement("path", { d: "M12 7v6m0 3v.1" })) }; return React.createElement("svg", { "aria-hidden": "true", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round" }, p[name] || p.edit); }
+function Modal({ children, onClose }) {
+    const ref = useRef(null), cb = useRef(onClose);
+    cb.current = onClose;
+    useEffect(() => { const n = ref.current, previous = document.activeElement, overflow = document.body.style.overflow; n.showModal(); document.body.style.overflow = 'hidden'; return () => { n.close(); document.body.style.overflow = overflow; previous?.focus?.(); }; }, []);
+    return React.createElement("dialog", { ref: ref, className: "preview-dialog", onCancel: e => { e.preventDefault(); cb.current(); }, onClick: e => {
+            if (e.target === e.currentTarget)
+                cb.current();
+        } }, children);
+}
+function Preview({ result, onClose }) {
+    let zoom = __initial("zoom", () => 1), setZoom = value => {
+        zoom = typeof value === "function" ? value(zoom) : value;
+        __states["zoom"] = zoom;
+    };
+    return React.createElement(Modal, { onClose: onClose },
+        React.createElement("div", { className: "preview-card" },
+            React.createElement("div", { className: "preview-head" },
+                React.createElement("h2", null, "\u6539\u6B3E\u7ED3\u679C"),
+                React.createElement("div", { className: "zoom-controls" },
+                    React.createElement("button", { className: "icon-button", "aria-label": "\u7F29\u5C0F\u56FE\u7247", disabled: zoom === 1, onClick: () => setZoom(Math.max(1, zoom - .5)) }, "\u2212"),
+                    React.createElement("button", { className: "zoom-label", onClick: () => setZoom(1), "aria-label": "\u91CD\u7F6E\u56FE\u7247\u7F29\u653E" },
+                        zoom * 100,
+                        "%"),
+                    React.createElement("button", { className: "icon-button", "aria-label": "\u653E\u5927\u56FE\u7247", disabled: zoom === 3, onClick: () => setZoom(Math.min(3, zoom + .5)) }, "+")),
+                React.createElement("button", { className: "text-button", onClick: onClose },
+                    React.createElement(Icon, { name: "close", size: 16 }),
+                    "\u5173\u95ED\u9884\u89C8")),
+            React.createElement("div", { className: "preview-scroll" },
+                React.createElement("div", { className: "zoom-sheet", style: { width: `${zoom * 100}%`, height: `${zoom * 100}%` } },
+                    React.createElement("img", { src: result.url, alt: "\u6539\u6B3E\u7ED3\u679C\u5B8C\u6574\u9884\u89C8", draggable: false })))));
+}
+function RegionBox({ region, number, active, draft, onSelect }) { return React.createElement("div", { className: `region-box ${active ? 'active' : ''} ${draft ? 'draft' : ''}`, style: { left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%` } },
+    draft ? React.createElement("span", { className: "region-index" }, number) : React.createElement("button", { type: "button", className: "region-index", "aria-label": `选择批注 ${number}`, onPointerDown: e => e.stopPropagation(), onClick: onSelect }, number),
+    React.createElement("span", { className: "corner c1" }),
+    React.createElement("span", { className: "corner c2" }),
+    React.createElement("span", { className: "corner c3" }),
+    React.createElement("span", { className: "corner c4" })); }
+function AnnotationTool() {
+    let image = __initial("image", () => null), setImage = value => {
+        image = typeof value === "function" ? value(image) : value;
+        __states["image"] = image;
+    }, annotations = __initial("annotations", () => []), setAnnotations = value => {
+        annotations = typeof value === "function" ? value(annotations) : value;
+        __states["annotations"] = annotations;
+    }, activeId = __initial("activeId", () => null), setActiveId = value => {
+        activeId = typeof value === "function" ? value(activeId) : value;
+        __states["activeId"] = activeId;
+    }, redrawId = __initial("redrawId", () => null), setRedrawId = value => {
+        redrawId = typeof value === "function" ? value(redrawId) : value;
+        __states["redrawId"] = redrawId;
+    }, draft = __initial("draft", () => null), setDraft = value => {
+        draft = typeof value === "function" ? value(draft) : value;
+        __states["draft"] = draft;
+    }, undo = __initial("undo", () => null), setUndo = value => {
+        undo = typeof value === "function" ? value(undo) : value;
+        __states["undo"] = undo;
+    };
+    let busy = __initial("busy", () => false), setBusy = value => {
+        busy = typeof value === "function" ? value(busy) : value;
+        __states["busy"] = busy;
+    }, reading = __initial("reading", () => false), setReading = value => {
+        reading = typeof value === "function" ? value(reading) : value;
+        __states["reading"] = reading;
+    }, stage = __initial("stage", () => ''), setStage = value => {
+        stage = typeof value === "function" ? value(stage) : value;
+        __states["stage"] = stage;
+    }, error = __initial("error", () => ''), setError = value => {
+        error = typeof value === "function" ? value(error) : value;
+        __states["error"] = error;
+    }, result = __initial("result", () => null), setResult = value => {
+        result = typeof value === "function" ? value(result) : value;
+        __states["result"] = result;
+    }, view = __initial("view", () => '效果'), setView = value => {
+        view = typeof value === "function" ? value(view) : value;
+        __states["view"] = view;
+    }, preview = __initial("preview", () => false), setPreview = value => {
+        preview = typeof value === "function" ? value(preview) : value;
+        __states["preview"] = preview;
+    }, over = __initial("over", () => false), setOver = value => {
+        over = typeof value === "function" ? value(over) : value;
+        __states["over"] = over;
+    }, revision = __initial("revision", () => 0), setRevision = value => {
+        revision = typeof value === "function" ? value(revision) : value;
+        __states["revision"] = revision;
+    }, focusId = __initial("focusId", () => null), setFocusId = value => {
+        focusId = typeof value === "function" ? value(focusId) : value;
+        __states["focusId"] = focusId;
+    };
+    let versions = __initial("versions", () => []), setVersions = value => {
+        versions = typeof value === "function" ? value(versions) : value;
+        __states["versions"] = versions;
+    }, baseId = __initial("baseId", () => null), setBaseId = value => {
+        baseId = typeof value === "function" ? value(baseId) : value;
+        __states["baseId"] = baseId;
+    }, historyLoading = __initial("historyLoading", () => true), setHistoryLoading = value => {
+        historyLoading = typeof value === "function" ? value(historyLoading) : value;
+        __states["historyLoading"] = historyLoading;
+    }, storageWarning = __initial("storageWarning", () => ''), setStorageWarning = value => {
+        storageWarning = typeof value === "function" ? value(storageWarning) : value;
+        __states["storageWarning"] = storageWarning;
+    };
+    const fileRef = useRef(null), imgRef = useRef(null), drawStart = useRef(null), nextId = useRef(1), operation = useRef('loading'), controller = useRef(null), mounted = useRef(true), notesRefs = useRef({});
+    useEffect(() => {
+        mounted.current = true;
+        let cancelled = false;
+        (async () => {
+            try {
+                const saved = await loadVersions();
+                if (cancelled)
+                    return;
+                setVersions(saved);
+                const latest = saved[saved.length - 1];
+                if (latest) {
+                    setResult(versionResult(latest, saved));
+                    const restored = await imageFromOutput(latest, `${latest.label}.png`);
+                    if (!cancelled) {
+                        setImage(restored);
+                        setBaseId(latest.id);
+                    }
+                }
+            }
+            catch {
+                if (!cancelled)
+                    setStorageWarning('本机记录未能读取；本次结果仍可下载。');
+            }
+            finally {
+                if (!cancelled) {
+                    operation.current = null;
+                    setHistoryLoading(false);
+                }
+            }
+        })();
+        return () => { cancelled = true; mounted.current = false; controller.current?.abort(); };
+    }, []);
+    useEffect(() => {
+        if (focusId)
+            notesRefs.current[focusId]?.focus({ preventScroll: window.innerWidth > 900 });
+    }, [focusId]);
+    const disabled = busy || reading || historyLoading;
+    const persist = async (all) => {
+        try {
+            await saveVersions(all);
+            if (mounted.current)
+                setStorageWarning('');
+        }
+        catch {
+            if (mounted.current)
+                setStorageWarning('记录未能保存到本机；仅本次页面保留，请下载图片。');
+        }
+    };
+    const resetAnnotations = () => { setAnnotations([]); setActiveId(null); setRedrawId(null); setDraft(null); setUndo(null); setFocusId(null); drawStart.current = null; nextId.current = 1; };
+    const useVersion = async (record) => {
+        if (operation.current || !record)
+            return;
+        operation.current = 'reading';
+        setReading(true);
+        setError('');
+        try {
+            const nextImage = await imageFromOutput(record, `${record.label}.png`);
+            if (!mounted.current)
+                return;
+            setImage(nextImage);
+            setBaseId(record.id);
+            resetAnnotations();
+            setResult(versionResult(record, versions));
+            setView('效果');
+            setRevision(v => v + 1);
+        }
+        catch (e) {
+            if (mounted.current)
+                setError(e.message);
+        }
+        finally {
+            operation.current = null;
+            if (mounted.current)
+                setReading(false);
+        }
+    };
+    const showVersion = record => {
+        if (operation.current)
+            return;
+        setResult(versionResult(record, versions));
+        setView('效果');
+        setPreview(false);
+    };
+    const baseVersion = versions.find(v => v.id === baseId);
+    const changed = () => { setRevision(v => v + 1); setError(''); };
+    const remember = () => setUndo({ annotations: annotations.map(a => ({ ...a, region: { ...a.region } })), activeId });
+    const upload = async (file) => {
+        if (operation.current)
+            return;
+        if (!file) {
+            setError('请每次上传一张款式图。');
+            return;
+        }
+        operation.current = 'reading';
+        setReading(true);
+        setError('');
+        try {
+            const img = await readImage(file);
+            if (!mounted.current)
+                return;
+            const record = createVersion({ image: img, kind: 'original', versions });
+            const all = [...versions, record];
+            setVersions(all);
+            setImage(img);
+            setBaseId(record.id);
+            resetAnnotations();
+            setResult(versionResult(record, all));
+            setView('效果');
+            changed();
+            await persist(all);
+        }
+        catch (e) {
+            if (mounted.current)
+                setError(e.message);
+        }
+        finally {
+            operation.current = null;
+            if (mounted.current)
+                setReading(false);
+        }
+    };
+    const removeImage = () => {
+        if (operation.current)
+            return;
+        setImage(null);
+        setBaseId(null);
+        resetAnnotations();
+        changed();
+    };
+    const point = e => { const r = imgRef.current.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
+    const down = e => {
+        if (disabled || !image || e.button !== 0)
+            return;
+        if (annotations.length >= MAX_ANNOTATIONS && !redrawId) {
+            setError(`最多添加 ${MAX_ANNOTATIONS} 条批注，请先修改或删除已有批注。`);
+            return;
+        }
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drawStart.current = { point: point(e), id: e.pointerId };
+        setDraft(null);
+    };
+    const move = e => {
+        if (!drawStart.current || drawStart.current.id !== e.pointerId)
+            return;
+        setDraft(regionFromPoints(drawStart.current.point, point(e)));
+    };
+    const up = e => {
+        const start = drawStart.current;
+        if (!start || start.id !== e.pointerId)
+            return;
+        const region = regionFromPoints(start.point, point(e));
+        drawStart.current = null;
+        setDraft(null);
+        if (e.currentTarget.hasPointerCapture(e.pointerId))
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        try {
+            normalizeRect(region);
+        }
+        catch {
+            return;
+        }
+        remember();
+        if (redrawId) {
+            setAnnotations(items => items.map(a => a.id === redrawId ? { ...a, region } : a));
+            setActiveId(redrawId);
+            setRedrawId(null);
+        }
+        else {
+            const id = `note-${nextId.current++}`;
+            setAnnotations(items => [...items, { id, region, text: '' }]);
+            setActiveId(id);
+            setFocusId(id);
+        }
+        changed();
+    };
+    const select = id => { setActiveId(id); setFocusId(id); setRedrawId(null); notesRefs.current[id]?.focus({ preventScroll: window.innerWidth > 900 }); };
+    const removeNote = id => {
+        if (operation.current)
+            return;
+        remember();
+        const rest = annotations.filter(a => a.id !== id);
+        setAnnotations(rest);
+        if (activeId === id)
+            setActiveId(rest[0]?.id || null);
+        if (redrawId === id)
+            setRedrawId(null);
+        changed();
+    };
+    const clear = () => {
+        if (operation.current || !annotations.length)
+            return;
+        remember();
+        setAnnotations([]);
+        setActiveId(null);
+        setRedrawId(null);
+        setDraft(null);
+        changed();
+    };
+    const restore = () => {
+        if (operation.current || !undo)
+            return;
+        setAnnotations(undo.annotations);
+        setActiveId(undo.activeId);
+        setUndo(null);
+        setRedrawId(null);
+        changed();
+    };
+    const updateText = (id, text) => {
+        if (operation.current)
+            return;
+        setUndo(null);
+        setAnnotations(items => items.map(a => a.id === id ? { ...a, text } : a));
+        changed();
+    };
+    const generate = async () => {
+        if (operation.current)
+            return;
+        setError('');
+        if (!image) {
+            setError('请先上传款式图。');
+            return;
+        }
+        if (redrawId) {
+            setError('请完成范围重画，或取消重画。');
+            return;
+        }
+        try {
+            validateAnnotations(annotations);
+        }
+        catch (e) {
+            setError(e.message);
+            const empty = annotations.find(a => !a.text.trim());
+            if (empty) {
+                setActiveId(empty.id);
+                setFocusId(empty.id);
+                notesRefs.current[empty.id]?.focus({ preventScroll: window.innerWidth > 900 });
+            }
+            return;
+        }
+        operation.current = 'generating';
+        setBusy(true);
+        setStage('preparing');
+        const ctrl = new AbortController();
+        controller.current = ctrl;
+        const snapshot = { parentId: baseId, source: image.preview, annotations: annotations.map(a => ({ ...a, region: { ...a.region } })), revision };
+        try {
+            const output = await generateRevision({ image, annotations: snapshot.annotations, key: apiKey, model: MODEL_NAME, signal: ctrl.signal, onStage: s => {
+                    if (mounted.current)
+                        setStage(s);
+                } });
+            if (mounted.current && !ctrl.signal.aborted) {
+                const record = createVersion({ image: output, parentId: snapshot.parentId, annotations: snapshot.annotations, versions });
+                const all = [...versions, record];
+                setVersions(all);
+                setResult({ ...versionResult(record, all), sessionRevision: snapshot.revision });
+                setView('效果');
+                setStage('saving');
+                await persist(all);
+            }
+        }
+        catch (e) {
+            if (mounted.current)
+                setError(e.name === 'AbortError' ? '已取消生成，款图与批注已保留。' : e.message);
+        }
+        finally {
+            operation.current = null;
+            if (mounted.current) {
+                setBusy(false);
+                setStage('');
+                controller.current = null;
+            }
+        }
+    };
+    const download = () => {
+        if (!result)
+            return;
+        const a = document.createElement('a');
+        a.href = result.url;
+        a.download = `客户批注改款-${result.label}.${result.mimeType === 'image/jpeg' ? 'jpg' : result.mimeType === 'image/webp' ? 'webp' : 'png'}`;
+        a.click();
+    };
+    const incomplete = annotations.filter(a => !a.text.trim()).length;
+    const stageText = ({ preparing: '正在准备批注区域…', rendering: '正在根据批注改款…', compositing: '正在保留框外原图…', finishing: '正在合成改款结果…', saving: '正在保存改款记录…' })[stage] || '正在处理改款…';
+    return {
+        get image() {
+            return image;
+        },
+        get setImage() {
+            return setImage;
+        },
+        get annotations() {
+            return annotations;
+        },
+        get setAnnotations() {
+            return setAnnotations;
+        },
+        get activeId() {
+            return activeId;
+        },
+        get setActiveId() {
+            return setActiveId;
+        },
+        get redrawId() {
+            return redrawId;
+        },
+        get setRedrawId() {
+            return setRedrawId;
+        },
+        get draft() {
+            return draft;
+        },
+        get setDraft() {
+            return setDraft;
+        },
+        get undo() {
+            return undo;
+        },
+        get setUndo() {
+            return setUndo;
+        },
+        get busy() {
+            return busy;
+        },
+        get setBusy() {
+            return setBusy;
+        },
+        get reading() {
+            return reading;
+        },
+        get setReading() {
+            return setReading;
+        },
+        get stage() {
+            return stage;
+        },
+        get setStage() {
+            return setStage;
+        },
+        get error() {
+            return error;
+        },
+        get setError() {
+            return setError;
+        },
+        get result() {
+            return result;
+        },
+        get setResult() {
+            return setResult;
+        },
+        get view() {
+            return view;
+        },
+        get setView() {
+            return setView;
+        },
+        get preview() {
+            return preview;
+        },
+        get setPreview() {
+            return setPreview;
+        },
+        get over() {
+            return over;
+        },
+        get setOver() {
+            return setOver;
+        },
+        get revision() {
+            return revision;
+        },
+        get setRevision() {
+            return setRevision;
+        },
+        get focusId() {
+            return focusId;
+        },
+        get setFocusId() {
+            return setFocusId;
+        },
+        get versions() {
+            return versions;
+        },
+        get setVersions() {
+            return setVersions;
+        },
+        get baseId() {
+            return baseId;
+        },
+        get setBaseId() {
+            return setBaseId;
+        },
+        get historyLoading() {
+            return historyLoading;
+        },
+        get setHistoryLoading() {
+            return setHistoryLoading;
+        },
+        get storageWarning() {
+            return storageWarning;
+        },
+        get setStorageWarning() {
+            return setStorageWarning;
+        },
+        get fileRef() {
+            return fileRef;
+        },
+        get imgRef() {
+            return imgRef;
+        },
+        get drawStart() {
+            return drawStart;
+        },
+        get nextId() {
+            return nextId;
+        },
+        get operation() {
+            return operation;
+        },
+        get controller() {
+            return controller;
+        },
+        get mounted() {
+            return mounted;
+        },
+        get notesRefs() {
+            return notesRefs;
+        },
+        get disabled() {
+            return disabled;
+        },
+        get persist() {
+            return persist;
+        },
+        get resetAnnotations() {
+            return resetAnnotations;
+        },
+        get useVersion() {
+            return useVersion;
+        },
+        get showVersion() {
+            return showVersion;
+        },
+        get baseVersion() {
+            return baseVersion;
+        },
+        get changed() {
+            return changed;
+        },
+        get remember() {
+            return remember;
+        },
+        get upload() {
+            return upload;
+        },
+        get removeImage() {
+            return removeImage;
+        },
+        get point() {
+            return point;
+        },
+        get down() {
+            return down;
+        },
+        get move() {
+            return move;
+        },
+        get up() {
+            return up;
+        },
+        get select() {
+            return select;
+        },
+        get removeNote() {
+            return removeNote;
+        },
+        get clear() {
+            return clear;
+        },
+        get restore() {
+            return restore;
+        },
+        get updateText() {
+            return updateText;
+        },
+        get generate() {
+            return generate;
+        },
+        get download() {
+            return download;
+        },
+        get incomplete() {
+            return incomplete;
+        },
+        get stageText() {
+            return stageText;
+        }
+    };
+}
+function App() { return React.createElement(React.Fragment, null,
+    React.createElement("style", null, PAGE_STYLES),
+    React.createElement(AnnotationTool, null)); }
+
+;globalThis.__original={get MODEL_NAME(){return MODEL_NAME},get MAX_ANNOTATIONS(){return MAX_ANNOTATIONS},get ACCEPTED_TYPES(){return ACCEPTED_TYPES},get MAX_FILE_SIZE(){return MAX_FILE_SIZE},get MAX_EDGE(){return MAX_EDGE},get clamp01(){return clamp01},get normalizeRect(){return normalizeRect},get regionFromPoints(){return regionFromPoints},get validateAnnotations(){return validateAnnotations},get buildPrompt(){return buildPrompt},get loadImage(){return loadImage},get createCanvas(){return createCanvas},get transportCanvasResult(){return transportCanvasResult},get readImage(){return readImage},get prepareRegionCrops(){return prepareRegionCrops},get imageFromOutput(){return imageFromOutput},get compositeRegions(){return compositeRegions},get imageFromResponse(){return imageFromResponse},get abortError(){return abortError},get assertActive(){return assertActive},get generateRevision(){return generateRevision},get HISTORY_DB(){return HISTORY_DB},get HISTORY_STORE(){return HISTORY_STORE},get historyDBPromise(){return historyDBPromise},get openHistoryDB(){return openHistoryDB},get validVersion(){return validVersion},get createVersion(){return createVersion},get versionResult(){return versionResult},get loadVersions(){return loadVersions},get saveVersions(){return saveVersions},get PAGE_STYLES(){return PAGE_STYLES},get Icon(){return Icon},get Modal(){return Modal},get Preview(){return Preview},get RegionBox(){return RegionBox},get AnnotationTool(){return AnnotationTool},get App(){return App},createApp:()=>AnnotationTool()};

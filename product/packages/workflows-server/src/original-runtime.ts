@@ -1,0 +1,51 @@
+import {runImageBatch} from './image-batch.js';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {webcrypto,createHash} from 'node:crypto';
+import sharp from 'sharp';
+import provenance from './extracted/provenance.json';
+import transportWatchdogs from './transport-watchdogs.json';
+export type OriginalImage = {data:string;b64:string;mimeType:string;preview:string;url:string;width:number;height:number;id?:string;name:string};
+export async function originalImage(bytes:Uint8Array,mime:string,id?:string):Promise<OriginalImage>{const {width,height}=await sharp(bytes,{limitInputPixels:40_000_000}).metadata();if(!width||!height)throw new Error('图片尺寸无效');const data=Buffer.from(bytes).toString('base64'),url=`data:${mime};base64,${data}`;return{data,b64:data,mimeType:mime,preview:url,url,width,height,id,name:'上传图片'};}
+export function dataImage(url:string){const m=/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/s.exec(url);if(!m)throw new Error('生成图片格式无效');return{bytes:Buffer.from(m[2],'base64'),mime:m[1]};}
+function encoded(bytes:Uint8Array){return`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;}
+export async function crop(image:OriginalImage,region:any):Promise<OriginalImage>{let r=region;if(Array.isArray(r)){const[y,x,b,z]=r;r={x:x/1000,y:y/1000,width:(z-x)/1000,height:(b-y)/1000};}const left=Math.max(0,Math.floor(r.x*image.width)),top=Math.max(0,Math.floor(r.y*image.height)),width=Math.max(1,Math.min(image.width-left,Math.round(r.width*image.width))),height=Math.max(1,Math.min(image.height-top,Math.round(r.height*image.height)));return originalImage(await sharp(Buffer.from(image.data,'base64')).extract({left,top,width,height}).png().toBuffer(),'image/png',image.id);}
+/** Region's source page keeps a PNG preview but sends a white JPEG-94 crop. */
+export async function regionReferenceCrop(image:OriginalImage,region:{x:number;y:number;width:number;height:number}):Promise<OriginalImage>{
+ const sx=region.x*image.width,sy=region.y*image.height,sw=region.width*image.width,sh=region.height*image.height;
+ const width=Math.max(1,Math.round(sw)),height=Math.max(1,Math.round(sh));
+ const left=Math.max(0,Math.floor(sx)),top=Math.max(0,Math.floor(sy)),right=Math.min(image.width,Math.ceil(sx+sw)),bottom=Math.min(image.height,Math.ceil(sy+sh));
+ const cropped=sharp(dataImage(image.preview||image.url).bytes).extract({left,top,width:right-left,height:bottom-top}).resize(width,height,{fit:'fill'});
+ const previewBytes=await cropped.png().toBuffer(),transport=await sharp(previewBytes).flatten({background:'#ffffff'}).jpeg({quality:94}).toBuffer();
+ const preview=`data:image/png;base64,${previewBytes.toString('base64')}`,data=transport.toString('base64');
+ return {data,b64:data,mimeType:'image/jpeg',preview,url:preview,width,height,id:image.id,name:image.name};
+}
+/** Align returned artwork without stretching; uncovered canvas retains the immutable source. */
+export async function generatedPatch(sourceBytes:Uint8Array,outputBytes:Uint8Array,width:number,height:number){
+ const metadata=await sharp(outputBytes,{limitInputPixels:40_000_000}).metadata();if(!metadata.width||!metadata.height)throw new Error('生成图片尺寸无效');
+ const overlay=await sharp(outputBytes).resize(width,height,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png().toBuffer();
+ return sharp(sourceBytes).composite([{input:overlay,left:0,top:0}]).ensureAlpha().raw().toBuffer();
+}
+export async function composite(image:OriginalImage,generated:any,annotations:any[]){const out=dataImage(generated.url||generated.preview),patch=await generatedPatch(Buffer.from(image.data,'base64'),out.bytes,image.width,image.height);const base=await sharp(Buffer.from(image.data,'base64')).ensureAlpha().raw().toBuffer();for(const a of annotations){const r=a.region||a;const x0=Math.ceil(r.x*image.width),y0=Math.ceil(r.y*image.height),x1=Math.floor((r.x+r.width)*image.width),y1=Math.floor((r.y+r.height)*image.height);for(let y=y0;y<y1;y++){const begin=(y*image.width+x0)*4,end=(y*image.width+x1)*4;patch.copy(base,begin,begin,end);}}const bytes=await sharp(base,{raw:{width:image.width,height:image.height,channels:4}}).png().toBuffer();return{url:encoded(bytes),mimeType:'image/png',width:image.width,height:image.height};}
+export function createOriginal(tool:string,overrides:Record<string,any>,fetcher:Function,options:{transportWatchdogMs?:number;onStateChange?:(name:string,value:any)=>void;trackAsync?:boolean}={}){
+ const pending=new Set<Promise<unknown>>();const timers=new Map<ReturnType<typeof setTimeout>,()=>void>();
+ const trackedFetch=(...args:any[])=>{const promise=Promise.resolve().then(()=>fetcher(...args));pending.add(promise);void promise.then(()=>pending.delete(promise),()=>pending.delete(promise));return promise;};
+ const schedule=(fn:Function,ms:number)=>{let resolve!:()=>void;const promise=new Promise<void>(r=>resolve=r);pending.add(promise);const timer=setTimeout(()=>{timers.delete(timer);try{fn();}finally{pending.delete(promise);resolve();}},ms);timers.set(timer,()=>{pending.delete(promise);resolve();});return timer;};
+ const cancelTimer=(timer:ReturnType<typeof setTimeout>)=>{clearTimeout(timer);timers.get(timer)?.();timers.delete(timer);};
+ const timeout=options.trackAsync?schedule:setTimeout;
+ const watchdog=(transportWatchdogs as Record<string,{sourceSha256:string;originalMs:number;callbackSha256:string}>)[tool];
+ const runtimeTimeout=(fn:Function,ms:number)=>{if(options.transportWatchdogMs&&watchdog&&ms===watchdog.originalMs){const hash=createHash('sha256').update(Function.prototype.toString.call(fn)).digest('hex');if(hash===watchdog.callbackSha256)return timeout(fn as ()=>void,options.transportWatchdogMs);}return ms<10000?timeout(fn as ()=>void,0):timeout(fn as ()=>void,ms);};
+ const states:Record<string,any>={};if(options.onStateChange)Object.defineProperty(states,'aiAnalysis',{configurable:true,enumerable:true,get(){return this.__aiAnalysis;},set(value){this.__aiAnalysis=value;options.onStateChange?.('aiAnalysis',value);}});const initial=(name:string,create:Function)=>{let v=Object.hasOwn(overrides,name)?overrides[name]:create();if(typeof v==='function')v=v();states[name]=v;return v;};
+ const hooks={useState:(v:any)=>[typeof v==='function'?v():v,()=>{}],useRef:(current:any)=>({current}),useEffect:()=>{},useMemo:(fn:Function)=>fn(),useCallback:(fn:Function)=>fn(),createElement:()=>null,Fragment:'fragment'};
+ const consoleSafe={log:()=>{},warn:()=>{},error:()=>{}};const sandbox:any={runImageBatch,exports:{},__initial:initial,__states:states,...hooks,React:hooks,React2:hooks,useRef2:hooks.useRef,useEffect2:hooks.useEffect,useState2:hooks.useState,crypto:webcrypto,TextEncoder,TextDecoder,URL,AbortController,DOMException,Buffer,Uint8Array,structuredClone,console:consoleSafe,fetch:options.trackAsync?trackedFetch:fetcher,window:{innerWidth:1200,addEventListener:()=>{},removeEventListener:()=>{}},navigator:{},localStorage:{getItem:()=>null,setItem:()=>{}},alert:(message:string)=>{throw new Error(message)},setInterval:()=>0,clearInterval:()=>{},setTimeout:runtimeTimeout,clearTimeout:options.trackAsync?cancelTimer:clearTimeout};
+ for(const name of (provenance as any)[tool].importedNames||[])if(!(name in sandbox))sandbox[name]=()=>null;
+ const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});const code=readFileSync(new URL(`./extracted/${tool}.js.txt`,import.meta.url),'utf8');if(options.transportWatchdogMs&&watchdog&&createHash('sha256').update(code).digest('hex')!==watchdog.sourceSha256)throw new Error('ORIGINAL_TRANSPORT_WATCHDOG_CHANGED');new vm.Script(code,{filename:`original-${tool}.js`}).runInContext(context,{timeout:3000});
+ const original=sandbox.__original;
+ const adapt:any={loadImage:async(url:string)=>{const meta=await sharp(dataImage(url).bytes).metadata();return{naturalWidth:meta.width,naturalHeight:meta.height,width:meta.width,height:meta.height}},cropImage:crop,cropReference:crop,prepareRegionCrops:async(image:OriginalImage,annotations:any[])=>Promise.all(original.validateAnnotations(annotations).map(async(a:any,i:number)=>({...await regionReferenceCrop(image,a.region),index:i+1,region:a.region}))),compositeRegions:composite};sandbox.__adapters=adapt;
+ for(const name of Object.keys(adapt)){if(name in original&&!(tool==='outfit'&&name==='loadImage'))new vm.Script(`${name}=__adapters.${name}`).runInContext(context,{timeout:100});}
+ const drainAsync=async()=>{if(!options.trackAsync)return;do{await new Promise<void>(resolve=>setImmediate(resolve));if(!pending.size)return;await Promise.allSettled([...pending]);}while(true);};
+ return{original,states,drainAsync,app:()=>original.createApp(),context};
+}
+export function requestDigest(body:any){return createHash('sha256').update(JSON.stringify(body)).digest('hex');}
+export async function prepareLocator(image:OriginalImage,r:any){const width=image.width,height=image.height,line=Math.max(3,width/250);const svg=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect x="${r.x*width}" y="${r.y*height}" width="${r.width*width}" height="${r.height*height}" stroke="#00ff66" stroke-width="${line}" fill="none"/></svg>`);const bytes=await sharp(Buffer.from(image.data,'base64')).composite([{input:svg}]).png().toBuffer();return{original:{mimeType:image.mimeType,data:image.data},locator:{mimeType:'image/png',data:bytes.toString('base64')}};}
+export async function contactSheet(history:any[]){const images=history.slice(-8).filter(r=>r.url||r.preview);if(!images.length)return null;const cell=192,cols=Math.min(4,images.length),height=Math.ceil(images.length/cols)*cell;const layers=[];for(let i=0;i<images.length;i++){const im=dataImage(images[i].url||images[i].preview),meta=await sharp(im.bytes).metadata();const s=Math.min((cell-12)/meta.width!,(cell-12)/meta.height!),width=Math.max(1,Math.round(meta.width!*s)),h=Math.max(1,Math.round(meta.height!*s));layers.push({input:await sharp(im.bytes).resize(width,h).toBuffer(),left:Math.round(i%cols*cell+(cell-width)/2),top:Math.round(Math.floor(i/cols)*cell+(cell-h)/2)});}const bytes=await sharp({create:{width:cols*cell,height,channels:3,background:'#f3f3f3'}}).composite(layers).jpeg({quality:65}).toBuffer();return{mimeType:'image/jpeg',data:bytes.toString('base64')};}
