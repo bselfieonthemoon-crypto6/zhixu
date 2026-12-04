@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'promotion_links.dart';
+import 'task_policy.dart' show activeStates, terminalTaskStates;
 import 'admin_catalog_editor.dart';
 import 'admin_directory_editor.dart';
 import 'admin_console.dart';
@@ -8,6 +9,7 @@ import 'admin_effective_rules.dart';
 import 'admin_overview.dart';
 import 'admin_support.dart';
 import 'admin_records.dart';
+import 'affiliate_settlement.dart';
 import 'page_location_native.dart'
     if (dart.library.js_interop) 'page_location_web.dart';
 import 'studio_theme.dart';
@@ -44,7 +46,7 @@ const _areas = <String, (String, IconData, String)>{
   'providers': ('模型服务商', Icons.hub_outlined, 'providers.manage'),
   'payments': ('支付配置', Icons.payments_outlined, 'billing.read'),
   'jobs': ('任务记录', Icons.inventory_2_outlined, 'users.read'),
-  'audit': ('审计日志', Icons.history, 'users.read'),
+  'audit': ('审计日志', Icons.history, 'audit.read'),
   'operators': ('管理员管理', Icons.manage_accounts_outlined, 'admins.manage'),
   'settings': ('管理设置', Icons.settings_outlined, ''),
 };
@@ -67,6 +69,7 @@ class _AdminState extends State<AdminApp> {
   String promotionTab = 'overview';
   bool supportContact = false;
   String? initialStatus;
+  DateTimeRange? jobWindow;
   String initialFragment = '';
   void Function()? stopWatching;
   void navigate(String next, [String? tab, bool replaceLocation = false]) {
@@ -77,10 +80,26 @@ class _AdminState extends State<AdminApp> {
             const ['refunds', 'payment-reconciliations'].contains(parts.first)
         ? parts.first
         : 'orders';
-    final status =
-        next == 'orders' && parts.length == 2 && parts.last.isNotEmpty
+    var status = next == 'orders' && parts.length == 2 && parts.last.isNotEmpty
         ? parts.last
         : null;
+    DateTimeRange? range;
+    if (next == 'jobs' && parts.length == 4 && parts.first == 'range') {
+      final from = DateTime.tryParse(parts[1]),
+          to = DateTime.tryParse(parts[2]);
+      final filter = parts[3];
+      if (from != null &&
+          to != null &&
+          from.isUtc &&
+          to.isUtc &&
+          from.isBefore(to) &&
+          (filter == 'all' ||
+              activeStates.contains(filter) ||
+              terminalTaskStates.contains(filter))) {
+        range = DateTimeRange(start: from, end: to);
+        status = filter == 'all' ? null : filter;
+      }
+    }
     setState(() {
       area = next;
       supportContact =
@@ -91,6 +110,7 @@ class _AdminState extends State<AdminApp> {
           ? tab!
           : 'overview';
       initialStatus = status;
+      jobWindow = range;
       error = '';
     });
     publishStudioPage(routeFragment, replace: replaceLocation);
@@ -100,6 +120,8 @@ class _AdminState extends State<AdminApp> {
       ? 'support/contact'
       : area == 'affiliates' && promotionTab != 'overview'
       ? 'affiliates/$promotionTab'
+      : area == 'jobs' && jobWindow != null
+      ? "jobs/range/${jobWindow!.start.toIso8601String()}/${jobWindow!.end.toIso8601String()}/${initialStatus ?? 'all'}"
       : area == 'orders' && (orderTab != 'orders' || initialStatus != null)
       ? [area, orderTab, ?initialStatus].join('/')
       : area;
@@ -109,7 +131,8 @@ class _AdminState extends State<AdminApp> {
     final parts = raw.replaceFirst(RegExp(r'^/'), '').split('/');
     final next = canOpenArea(parts.first) ? parts.first : 'overview';
     final sub =
-        ['orders', 'affiliates', 'support'].contains(next) && parts.length > 1
+        ['orders', 'affiliates', 'support', 'jobs'].contains(next) &&
+            parts.length > 1
         ? parts.skip(1).join('/')
         : null;
     // Normalize an invalid bookmark in place and keep back/forward history intact.
@@ -162,6 +185,7 @@ class _AdminState extends State<AdminApp> {
       area = 'overview';
       orderTab = 'orders';
       initialStatus = null;
+      jobWindow = null;
       challenge = '';
       factor.clear();
       password.clear();
@@ -411,7 +435,7 @@ class _AdminState extends State<AdminApp> {
 
     switch (path) {
       case 'operators':
-        operatorActions(row,actions);
+        operatorActions(row, actions);
       case 'users':
         if (has('billing.adjust') && has('users.read')) {
           if (row['agentCode'] != null && row['status'] == 'active') {
@@ -631,23 +655,16 @@ class _AdminState extends State<AdminApp> {
               'reason': v['reason'],
             },
           );
-        if (has('billing.adjust'))
-          actions['登记已打款'] = () => formAction(
-            '登记已打款',
-            '/affiliates/$id/payouts',
-            [
-              const InputSpec('amount', '已打款金额（元）', numeric: true),
-              const InputSpec('reference', '实际打款流水号', minLength: 4),
-              _reason,
-            ],
-            note: '代理 ${row['code']} · 仅登记已完成的转账。',
-            financial: true,
-            body: (v) => {
-              'amountFen': toUnits(v['amount']!),
-              'reference': v['reference'],
-              'reason': v['reason'],
-            },
-          );
+        actions['查看结算单'] = () => viewSettlements(row);
+        final available = BigInt.tryParse(
+          (row['availablePayoutFen'] ?? row['balanceFen']).toString(),
+        );
+        if (has('billing.adjust') &&
+            (available != null && available > BigInt.zero) &&
+            row['reservedPayoutFen'] != null &&
+            row['reservedPayoutFen'].toString() == '0') {
+          actions['创建结算单'] = () => prepareSettlement(row);
+        }
     }
     final chosen = await _inspectRecord(
       context,
@@ -655,7 +672,9 @@ class _AdminState extends State<AdminApp> {
       row,
       actions.keys.toList(),
       custom: path == 'operators'
-          ? Text('${statuses[row['status']] ?? row['status']} · ${(row['permissions'] as List).map((p) => _permissionNames[p] ?? p).join('、')}')
+          ? Text(
+              '${statuses[row['status']] ?? row['status']} · ${(row['permissions'] as List).map((p) => _permissionNames[p] ?? p).join('、')}',
+            )
           : path == 'providers'
           ? providerDetails(row)
           : path == 'prices'
@@ -710,13 +729,21 @@ class _AdminState extends State<AdminApp> {
     child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
   );
   Widget records(String path) => AdminRecords(
-    key: ValueKey('$area/$path/${initialStatus ?? ""}'),
+    key: ValueKey('$area/$path'),
     api: api,
     path: path,
     version: version,
     initialStatus: path == 'affiliates/applications'
         ? 'pending'
         : initialStatus,
+    window: path == 'jobs' ? jobWindow : null,
+    onWindowChanged: (status) {
+      final range = jobWindow!;
+      final tab = status == null
+          ? null
+          : "range/${range.start.toIso8601String()}/${range.end.toIso8601String()}/${status.isEmpty ? 'all' : status}";
+      navigate('jobs', tab, true);
+    },
     onTap: busy ? null : (row) => run(() => detail(path, row)),
   );
   void refresh() => setState(() => version++);

@@ -7,67 +7,8 @@ import '../studio_theme.dart';
 import 'draft.dart';
 import 'option_section.dart';
 import 'prompt_library.dart';
+import 'single_design_prompt.dart';
 import 'sketch_library.dart';
-
-const _structures = {
-  'pants': ['pantsShape', 'waist', 'pantsLength', 'pantsOpening'],
-  'skirt': ['skirtShape', 'waist', 'skirtLength', 'skirtOpening'],
-  'top': ['topShape', 'collar', 'sleeve', 'topOpening'],
-};
-
-List<String> _structureFields(WorkDraft work) {
-  final categories = work.tool['shapeCategories'] as Map? ?? {};
-  for (final group in ['pants', 'skirt']) {
-    if ((categories[group] as List? ?? []).contains(work.params['category'])) {
-      return _structures[group]!;
-    }
-  }
-  return _structures['top']!;
-}
-
-String _autoPrompt(WorkDraft work) {
-  final p = work.params, tool = work.tool;
-  final structure = _structureFields(work);
-  final selected = <String>[];
-  for (final field in records(tool['fields'])) {
-    final id = field['id'] as String;
-    if (id == 'creativePrompt' ||
-        (_structures.values.any((ids) => ids.contains(id)) &&
-            !structure.contains(id)))
-      continue;
-    final value = p[id]?.toString().trim() ?? '';
-    if (value.isNotEmpty) selected.add('${field['label']}：$value');
-  }
-  if (selected.isEmpty) return '';
-  return [
-    selected.join('；'),
-    for (final note in [
-      tool['categoryGuidance']?[p['category']],
-      tool['brandGuidance']?[p['brand']],
-      tool['presentationGuidance'],
-    ])
-      if (note is String && note.isNotEmpty) note,
-  ].join('\n');
-}
-
-/// Keep text added before or after the assembled brief. If the designer has
-/// rewritten its contents, retain those lines and replace only intact auto lines.
-String _mergePrompt(String current, String previous, String next) {
-  if (previous == next) return current;
-  String manual = current;
-  if (previous.isNotEmpty) {
-    if (current.contains(previous)) {
-      manual = current.replaceFirst(previous, '');
-    } else {
-      final owned = previous.split('\n').toSet();
-      manual = current
-          .split('\n')
-          .where((line) => !owned.contains(line))
-          .join('\n');
-    }
-  }
-  return [next, manual.trim()].where((part) => part.isNotEmpty).join('\n');
-}
 
 class SingleDesignControls extends StatefulWidget {
   const SingleDesignControls({
@@ -76,8 +17,9 @@ class SingleDesignControls extends StatefulWidget {
     required this.api,
     required this.changed,
     this.categoryFocus,
+    this.descriptionFocus,
   });
-  final FocusNode? categoryFocus;
+  final FocusNode? categoryFocus, descriptionFocus;
   final WorkDraft work;
   final StudioApi api;
   final VoidCallback changed;
@@ -89,6 +31,9 @@ class SingleDesignControls extends StatefulWidget {
 class _SingleDesignControlsState extends State<SingleDesignControls> {
   WorkDraft get work => widget.work;
   String get prompt => work.params['creativePrompt']?.toString() ?? '';
+  List<String> get structureFields =>
+      singleDesignStructureFields(work.tool, work.params['category']);
+  String get assembled => singleDesignAutomaticPrompt(work.tool, work.params);
   late final description = TextEditingController(text: prompt);
 
   @override
@@ -104,9 +49,15 @@ class _SingleDesignControlsState extends State<SingleDesignControls> {
   }
 
   void updateOptions(VoidCallback change) {
-    final previous = _autoPrompt(work);
+    final previous = assembled;
     change();
-    final text = _mergePrompt(prompt, previous, _autoPrompt(work));
+    final next = assembled;
+    final text = previous == next
+        ? prompt
+        : [
+            next,
+            singleDesignManualPrompt(prompt, previous),
+          ].where((part) => part.isNotEmpty).join('\n');
     work.params['creativePrompt'] = text;
     if (description.text != text) description.text = text;
     setState(() {});
@@ -116,8 +67,8 @@ class _SingleDesignControlsState extends State<SingleDesignControls> {
   void select(String key, String value) => updateOptions(() {
     work.params[key] = value;
     if (key == 'category') {
-      final valid = _structureFields(work);
-      for (final id in _structures.values.expand((ids) => ids)) {
+      final valid = structureFields;
+      for (final id in singleDesignStructureIds) {
         if (!valid.contains(id) && work.params.containsKey(id))
           work.params[id] = '';
       }
@@ -224,15 +175,14 @@ class _SingleDesignControlsState extends State<SingleDesignControls> {
   @override
   Widget build(BuildContext context) {
     final category = work.params['category']?.toString() ?? '';
-    final assembled = _autoPrompt(work);
-    final activeStructure = _structureFields(work);
+    final activeStructure = structureFields;
+    final structureIds = singleDesignStructureIds;
     final steps = records(work.tool['fields'])
         .map((f) => f['id'] as String)
         .where(
           (id) =>
               !['category', 'creativePrompt'].contains(id) &&
-              (!_structures.values.any((fields) => fields.contains(id)) ||
-                  activeStructure.contains(id)),
+              (!structureIds.contains(id) || activeStructure.contains(id)),
         );
     final count = steps.where((id) => (work.params[id] ?? '') != '').length;
     return Column(
@@ -256,6 +206,7 @@ class _SingleDesignControlsState extends State<SingleDesignControls> {
               ),
               TextField(
                 controller: description,
+                focusNode: widget.descriptionFocus,
                 minLines: 3,
                 maxLines: 10,
                 maxLength:
@@ -317,7 +268,7 @@ class _SingleDesignControlsState extends State<SingleDesignControls> {
                     'craft',
                     'detail',
                   ]),
-                  group('版型与结构', _structureFields(work)),
+                  group('版型与结构', activeStructure),
                   for (final brand in records(
                     work.tool['fields'],
                   ).where((f) => f['id'] == 'brand'))

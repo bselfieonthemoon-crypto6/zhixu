@@ -5,27 +5,33 @@ import {arena,putRecognition,clearInputs,failWorkflowRun} from './jobs.js';
 import {id} from './security.js';
 import {temporaryReference,releaseReferences} from './provider-references.js';
 import {executionLimits,localWorkerLimit} from './execution-settings.js';
+import {supplierQueueAllowance} from './budget.js';
 export async function claimQueued(node:string){return tx(async c=>{
  await c.query('SELECT pg_advisory_xact_lock(41804180)');
  const limits=await executionLimits(c);
  const active=Number((await c.query('SELECT count(*) FROM jobs WHERE lease_owner IS NOT NULL AND lease_until>now()')).rows[0].count);
  if(active>=limits.globalConcurrency)return null;
+ const supplier=await supplierQueueAllowance(c,limits);
  const j=(await c.query(`SELECT j.*,jsonb_array_length(q.plan->'spec'->'inputs') AS input_count FROM jobs j JOIN quotes q ON q.id=j.quote_id LEFT JOIN execution_fairness f ON f.user_id=j.user_id
- WHERE j.status='queued' AND j.queued_at>now()-interval '10 minutes' AND j.execution_node=$1 AND NOT j.cancel_requested AND EXISTS(SELECT 1 FROM users u WHERE u.id=j.user_id AND u.status='active')
+ WHERE j.status='queued' AND NOT j.cancel_requested
+ AND ((j.durable_queue AND j.queue_expires_at>now()) OR
+      (NOT j.durable_queue AND j.queued_at>now()-interval '10 minutes' AND j.execution_node=$1))
+ AND (NOT j.durable_queue OR $3 OR coalesce(jsonb_array_length(q.plan->'capabilities'),0)=0)
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=j.user_id AND u.status='active')
  AND (SELECT count(*) FROM jobs active WHERE active.user_id=j.user_id AND active.lease_owner IS NOT NULL AND active.lease_until>now())<$2
- ORDER BY f.last_started NULLS FIRST,j.queued_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`,[node,limits.perUserConcurrency])).rows[0];
+ ORDER BY f.last_started NULLS FIRST,j.queued_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1`,[node,limits.perUserConcurrency,supplier.available])).rows[0];
  if(!j)return null;const owner=id();
- await c.query("UPDATE jobs SET status='running',lease_owner=$2,lease_until=now()+interval '90 seconds',revision=revision+1 WHERE id=$1",[j.id,owner]);
+ await c.query("UPDATE jobs SET status='running',execution_node=$3,lease_owner=$2,lease_until=now()+interval '90 seconds',revision=revision+1 WHERE id=$1",[j.id,owner,node]);
  await c.query('INSERT INTO execution_fairness(user_id,last_started) VALUES($1,now()) ON CONFLICT(user_id) DO UPDATE SET last_started=excluded.last_started',[j.user_id]);
- return {id:j.id,owner,inputCount:j.input_count};
+ return {id:j.id,owner,inputCount:j.input_count,...(j.durable_queue?{durable:true}:{})};
  });}
 function send(child:ChildProcess,message:any){if(!child.connected)return false;try{child.send(message,error=>{if(error)child.kill();});return true;}catch{child.kill();return false;}}
 export async function startExecutor({spawnWorker}:{spawnWorker?:()=>ChildProcess}={}){
  const node=id(),children=new Map<string,{child:ChildProcess;owner:string}>(),cleanups=new Map<string,Promise<void>>();let draining=false,busy=false;
  const localSlots=localWorkerLimit();
  allowedInternalOrigins();await pool.query("INSERT INTO executor_nodes(id,expires_at,endpoint) VALUES($1,now()+interval '90 seconds',$2)",[node,internalOrigin()]);
- async function launch(job:{id:string;owner:string;inputCount:number}){
-  const data=arena.get(job.id);if(!data&&job.inputCount!==0){await failWorkflowRun(job.id,job.owner,'INPUTS_UNAVAILABLE');await pool.query('UPDATE jobs SET lease_owner=NULL,lease_until=now() WHERE id=$1 AND lease_owner=$2',[job.id,job.owner]);return;}
+ async function launch(job:{id:string;owner:string;inputCount:number;durable?:boolean}){
+  const data=arena.get(job.id);if(!job.durable&&!data&&job.inputCount!==0){await failWorkflowRun(job.id,job.owner,'INPUTS_UNAVAILABLE');await pool.query('UPDATE jobs SET lease_owner=NULL,lease_until=now() WHERE id=$1 AND lease_owner=$2',[job.id,job.owner]);return;}
   let child:ChildProcess;try{child=spawnWorker?spawnWorker():fork(new URL('./execution-worker.ts',import.meta.url),[],{execArgv:['--import','tsx'],serialization:'advanced',stdio:['ignore','ignore','inherit','ipc'],env:{...process.env,DB_POOL_MAX:'2'}});}catch{await failWorkflowRun(job.id,job.owner,'WORKER_START_FAILED');await pool.query('UPDATE jobs SET lease_owner=NULL,lease_until=now() WHERE id=$1 AND lease_owner=$2',[job.id,job.owner]);clearInputs(job.id);return;}
   children.set(job.id,{child,owner:job.owner});
   let done=false;

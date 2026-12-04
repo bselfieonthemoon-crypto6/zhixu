@@ -1,7 +1,6 @@
 import sharp from 'sharp';
+import {MAX_IMAGE} from '@zhixu/providers-server';
 import type {WorkflowImage} from './index';
-
-const inputLimit = 12 * 1024 * 1024;
 
 /** Keep all four edges when the supplier ignores a square image request. */
 export async function squareSwatch(image: WorkflowImage): Promise<WorkflowImage> {
@@ -12,13 +11,10 @@ export async function squareSwatch(image: WorkflowImage): Promise<WorkflowImage>
   const canvas = (size: number) => sharp(image.bytes)
     .autoOrient().flatten({background: '#ffffff'})
     .resize(size, size, {fit: 'contain', position: 'centre', background: '#ffffff'});
-  const png = await canvas(side).png().toBuffer();
-  if (png.length <= inputLimit) return {...image, bytes: png, mime: 'image/png'};
-
-  // Large photographic JPEG inputs can expand into multi-megabyte PNGs. Keep
-  // the framed result usable in the next workbench's 12 MiB cloud input slot.
-  const webp = await canvas(side).webp({quality: 92}).toBuffer();
-  if (webp.length <= inputLimit) return {...image, bytes: webp, mime: 'image/webp'};
-  const compact = await canvas(Math.min(side, 2048)).webp({quality: 90}).toBuffer();
-  return {...image, bytes: compact, mime: 'image/webp'};
+  const png=await canvas(side).png().toBuffer();
+  if(png.length<=MAX_IMAGE)return {...image,bytes:png,mime:'image/png'};
+  // Preserve the selected canvas even when a dense sample needs a compact format.
+  const webp=await canvas(side).webp({quality:92}).toBuffer();
+  if(webp.length<=MAX_IMAGE)return {...image,bytes:webp,mime:'image/webp'};
+  return {...image,bytes:await canvas(side).webp({quality:75}).toBuffer(),mime:'image/webp'};
 }

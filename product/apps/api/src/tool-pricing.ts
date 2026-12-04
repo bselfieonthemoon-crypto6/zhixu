@@ -13,6 +13,10 @@ export function resolveToolPrice(tool:ToolId,operation:string,rules:readonly Pri
     const previous = byOperation('preview_hd');
     if (previous) return {rule:previous,source:'legacy'};
   }
+  if (operation==='retry' && STUDIO_TOOL_PAGES.some(page=>page.id===tool)) {
+    const generation = byOperation('generate');
+    if (generation) return {rule:generation,source:'legacy'};
+  }
   const fallback = byOperation('*');
   return fallback ? {rule:fallback,source:'default'} : {source:'missing'};
 }

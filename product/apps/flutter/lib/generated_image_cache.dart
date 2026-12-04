@@ -20,6 +20,8 @@ class _GeneratedImageCache {
   final _trashed = <String>{}, _purged = <String>{};
   final _active = <String, DateTime>{};
   final _presentOriginals = <String>{};
+  int _historyWarmRemaining = 12;
+  int _historyWarmBytes = 32 * 1024 * 1024;
   final _warming = <String, Future<void>>{};
   Future<void> _warmTail = Future.value(), _io = Future.value();
   bool get current => identical(api._cache, this);
@@ -73,7 +75,7 @@ class _GeneratedImageCache {
             route == '/gallery' &&
             row['trashed'] == false &&
             row['id'] is String) {
-          warm(row['id']).ignore();
+          warmHistory(row['id'], row['bytes']).ignore();
         }
       }
     }
@@ -203,7 +205,7 @@ class _GeneratedImageCache {
         .then((_) async {
           if (!current || _purged.contains(id) || _trashed.contains(id)) return;
           if (!await _disk(() => store.contains('$id.content'))) {
-            await bytes(id, 'content', null);
+            await bytes(id, 'content', studioOutputByteLimit);
           }
         })
         .catchError((_) {});
@@ -211,6 +213,22 @@ class _GeneratedImageCache {
     return _warming[id] = next.whenComplete(() {
       _warming.remove(id);
     });
+  }
+
+  Future<void> warmHistory(String id, Object? length) {
+    final bytes = length is int && length > 0 ? length : 2 * 1024 * 1024;
+    if (_historyWarmRemaining <= 0 ||
+        bytes > _historyWarmBytes ||
+        _presentOriginals.contains(id) ||
+        _warming.containsKey(id) ||
+        _purged.contains(id) ||
+        _trashed.contains(id) ||
+        !_galleryId.hasMatch(id)) {
+      return Future.value();
+    }
+    _historyWarmRemaining--;
+    _historyWarmBytes -= bytes;
+    return warm(id);
   }
 
   Future<void> syncHistory() async {
@@ -241,7 +259,7 @@ class _GeneratedImageCache {
         if (existed) {
           _presentOriginals.add(id);
         } else {
-          await warm(id);
+          await warmHistory(id, row['bytes']);
         }
       }
       cursor = page['nextCursor'] as String?;

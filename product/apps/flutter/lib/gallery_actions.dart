@@ -240,7 +240,8 @@ Future<String?> previewJob(
     await prefs.remove(key);
     return job;
   } on ApiFailure catch (e) {
-    if (intent.jobId == null && e.status >= 400 && e.status < 500)
+    if (e.code == 'INVALID_JOB_IMAGE' ||
+        intent.jobId == null && e.status >= 400 && e.status < 500)
       await prefs.remove(key);
     rethrow;
   }

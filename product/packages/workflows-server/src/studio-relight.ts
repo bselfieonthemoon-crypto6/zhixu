@@ -4,17 +4,22 @@ import {encodeLossless} from './image-delivery.js';
 
 // When only the light changes, the original cloth carries the fine detail.
 // Estimate smooth per-channel exposure changes from the generated reference.
-export async function transferStudioLight(source:WorkflowImage, rendered:WorkflowImage, minimumEdge:number):Promise<WorkflowImage>{
+export async function transferStudioLight(source:WorkflowImage, rendered:WorkflowImage, minimumEdge:number, preserveSourceGeometry=false):Promise<WorkflowImage>{
  const original=sharp(source.bytes).rotate(), lighting=sharp(rendered.bytes).rotate();
  const [a,b]=await Promise.all([original.metadata(),lighting.metadata()]);
  const {width:sw,height:sh}=a.autoOrient,{width:rw,height:rh}=b.autoOrient;
- if(Math.abs((sw/sh)/(rw/rh)-1)>.015 || Math.max(sw,sh)<minimumEdge)return rendered;
- const scale=Math.min(1,rw/sw,rh/sh),width=Math.max(1,Math.round(sw*scale)),height=Math.max(1,Math.round(sh*scale));
+ const mismatchedAspect=Math.abs((sw/sh)/(rw/rh)-1)>.015;
+ if(mismatchedAspect&&!preserveSourceGeometry)return rendered;
+ const targetScale=Math.max(1,minimumEdge/Math.max(sw,sh));
+ const candidateScale=Math.min(targetScale,rw/sw,rh/sh);
+ const scale=preserveSourceGeometry?Math.max(1,candidateScale):candidateScale;
+ const width=Math.max(1,Math.round(sw*scale)),height=Math.max(1,Math.round(sh*scale));
  const small=48/Math.max(width,height),gw=Math.max(1,Math.round(width*small)),gh=Math.max(1,Math.round(height*small));
- const guide=(img:Sharp)=>img.clone().toColourspace('srgb').flatten({background:'#fff'})
-  .resize(gw,gh,{fit:'fill'}).blur(1.2).removeAlpha().raw().toBuffer();
+ const guide=(img:Sharp,fit:'fill'|'cover'='fill')=>img.clone().toColourspace('srgb').flatten({background:'#fff'})
+  .resize(gw,gh,{fit}).blur(1.2).removeAlpha().raw().toBuffer();
  const [before,after,pixels]=await Promise.all([
-  guide(original),guide(lighting),original.clone().resize(width,height,{fit:'fill'}).toColourspace('srgb').ensureAlpha().raw().toBuffer(),
+  guide(original),guide(lighting,mismatchedAspect?'cover':'fill'),
+  original.clone().resize(width,height,{fit:'fill'}).toColourspace('srgb').ensureAlpha().raw().toBuffer(),
  ]);
  const floor=16, gains=Buffer.alloc(before.length);
  for(let i=0;i<gains.length;i++){

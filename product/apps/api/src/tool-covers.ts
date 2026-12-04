@@ -1,13 +1,16 @@
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readdirSync,readFileSync} from 'node:fs';
 import sharp from 'sharp';
 import {pool,type DB} from '@zhixu/db';
 import {fail} from './security.js';
 
 const bundled = new Map<string,Buffer>();
 export const defaultCovers:Record<string,string> = {};
-for (const id of ['swatch','tryon','dynamic-tryon','production','pose-variants']) {
- const bytes=readFileSync(new URL('../assets/tool-covers/'+id+'.webp',import.meta.url));
+const coverDirectory = new URL('../assets/tool-covers/',import.meta.url);
+for (const entry of readdirSync(coverDirectory,{withFileTypes:true})) {
+ if(!entry.isFile()||!/^[a-z0-9-]+\.webp$/.test(entry.name))continue;
+ const id=entry.name.slice(0,-'.webp'.length);
+ const bytes=readFileSync(new URL(entry.name,coverDirectory));
  const hash=createHash('sha256').update(bytes).digest('hex');
  defaultCovers[id]=hash;
  bundled.set(hash,bytes);

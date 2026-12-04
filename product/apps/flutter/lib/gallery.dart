@@ -106,6 +106,7 @@ StudioMenuItem<String> _actionItem(String key, String label, String? reason) =>
 
 class _GalleryPageState extends State<GalleryPage> {
   int filter = 0, revision = 0, page = 0;
+  final galleryCursor = RecordCursor();
   int? retryPage;
   bool hasNext = false;
   final scroll = ScrollController();
@@ -312,6 +313,7 @@ class _GalleryPageState extends State<GalleryPage> {
         problem = null;
         retryPage = requested;
         if (reset) {
+          galleryCursor.reset();
           page = 0;
           hasNext = false;
           rows.clear();
@@ -337,7 +339,12 @@ class _GalleryPageState extends State<GalleryPage> {
     };
     try {
       while (mounted && token == revision) {
-        query['offset'] = '${requested * recordPageSize}';
+        final cursor = galleryCursor.start(requested);
+        if (cursor == null) {
+          query.remove('cursor');
+        } else {
+          query['cursor'] = cursor;
+        }
         final res = await widget.api.get(
           '/gallery?${Uri(queryParameters: query).query}',
         );
@@ -353,7 +360,8 @@ class _GalleryPageState extends State<GalleryPage> {
             ..clear()
             ..addAll(items);
           page = requested;
-          hasNext = res['nextCursor'] != null;
+          galleryCursor.accept(page, res['nextCursor'] as String?);
+          hasNext = galleryCursor.hasNext;
           retryPage = null;
         });
         watchImages(res['pendingImages'] == true);

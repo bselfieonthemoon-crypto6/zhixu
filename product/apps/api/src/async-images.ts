@@ -1,12 +1,13 @@
 import {temporaryReference,releaseReferences} from './provider-references.js';
 import {publishOutput} from './gallery.js';
 import {pool,tx} from '@zhixu/db';
-import {asyncImageServices,decrypt,encrypt,isTransientTransferError,validateImage,providerDeadline} from '@zhixu/providers-server';
+import {asyncImageServices,decrypt,encrypt,isTransientTransferError,validateOutputImage,providerDeadline} from '@zhixu/providers-server';
 import {hash,id} from './security.js';
 import {refreshJobStatusLocked,terminalItemStates} from './worker-state.js';
 import {arena,release} from './jobs.js';
 import {noteProviderOutage} from './provider-health.js';
 import {definitiveImageRejection} from './provider-routing.js';
+import {hasDeliveryEvidence} from './delivery.js';
 
 export function asyncDeadlineSeconds(){const n=Number(process.env.ASYNC_IMAGE_DEADLINE_SECONDS??1800);if(!Number.isInteger(n)||n<1||n>86400)throw new Error('INVALID_ASYNC_IMAGE_DEADLINE');return n;}
 export function generationView(row:any){if(!row?.async_status||terminalItemStates.has(row.state))return undefined;const stage=row.async_poll_errors>0?'retrying':({in_progress:'generating',completed:'downloading'} as Record<string,string>)[row.async_status]??row.async_status;if(!['submitting','queued','generating','retrying','downloading'].includes(stage))return undefined;return {stage,...(row.async_progress!=null?{progress:row.async_progress}:{}),submittedAt:new Date(row.async_submitted_at).toISOString(),deadlineAt:new Date(row.async_deadline_at).toISOString()};}
@@ -134,7 +135,7 @@ export async function executeAsyncImage(provider:any,attempt:string,request:any,
    continue;
   }
   try{
-   if(op.output_url_cipher){const image=await adapter.download(decrypt(op.output_url_cipher,op.id),signal);await validateImage(image.bytes,image.mime);if(Date.now()>=new Date(op.deadline_at).getTime())throw failure('PROVIDER_ASYNC_DEADLINE');return image;}
+   if(op.output_url_cipher){const image=await adapter.download(decrypt(op.output_url_cipher,op.id),signal);await validateOutputImage(image.bytes,image.mime);if(Date.now()>=new Date(op.deadline_at).getTime())throw failure('PROVIDER_ASYNC_DEADLINE');return image;}
    const result=await readReceipt(op,adapter,signal,originalOwner);await storeStatus(op,result,originalOwner);
    if(result.status==='failed')throw failure(result.failureCode??'PROVIDER_ASYNC_FAILED');
   }catch(error:any){if(op.output_url_cipher&&adapter.protocol==='br-async'&&error.diagnostic?.httpStatus===410){
@@ -157,7 +158,9 @@ export async function recoverAsyncImages(node?:string,adapterFactory:any=adapter
     const before=(await pool.query('SELECT i.*,j.cancel_requested FROM job_items i JOIN jobs j ON j.id=i.job_id WHERE i.id=$1',[op.item_id])).rows[0];
     if(terminalItemStates.has(before.state)){await pool.query("UPDATE async_image_operations SET status='consumed',output_url_cipher=NULL,replay_cipher=NULL WHERE id=$1",[op.id]);continue;}
     let reason:string|undefined,code:string|undefined,image:any;
+    const unsent=op.status==='submitting'&&!op.submit_started_at&&!op.remote_id;
     if(before.cancel_requested){reason='任务取消，异步结果不再交付，释放预留';code='PROVIDER_ASYNC_CANCELLED';}
+    else if(unsent){reason='执行进程中断，原始输入无法恢复且尚未发出生成请求，释放预留';code='RECOVERY_INPUTS_UNAVAILABLE';}
     else if(op.status==='failed'){reason='供应商异步生成已确认失败，释放预留';code=op.failure_code??'PROVIDER_ASYNC_FAILED';}
     else if(new Date(op.deadline_at)<=new Date()){reason='异步任务交付期限届满，释放未交付预留';code='PROVIDER_ASYNC_DEADLINE';
      if((op.remote_id||op.submit_started_at)&&op.status!=='completed'&&['pending','running'].includes(before.state))await noteProviderOutage(op.provider_id,'image',failure(code));}
@@ -165,17 +168,48 @@ export async function recoverAsyncImages(node?:string,adapterFactory:any=adapter
     else try{
      const adapter=adapterFactory({id:op.provider_id,config:op.config,secret_cipher:op.secret_cipher});
      const boundedSignal=(ms:number)=>AbortSignal.any([controller.signal,AbortSignal.timeout(Math.max(1,Math.min(ms,new Date(op.deadline_at).getTime()-Date.now())))]);let result:any;if(!op.output_url_cipher){result=await readReceipt(op,adapter,boundedSignal(25000),owner);await storeStatus(op,result,owner);if(result.status==='failed'){reason='供应商异步生成失败，释放预留';code=result.failureCode??'PROVIDER_ASYNC_FAILED';}if(result.status==='completed'&&result.url)op.output_url_cipher=encrypt(result.url,op.id);}
-     if(op.output_url_cipher&&!reason){if(op.recovery_mode==='requires_inputs'){reason='原始临时输入已丢失，无法完成必要后处理，释放预留';code='RECOVERY_INPUTS_UNAVAILABLE';}else{image=await adapter.download(decrypt(op.output_url_cipher,op.id),boundedSignal(providerDeadline('download')*3+1000));await validateImage(image.bytes,image.mime);}}
+     if(op.output_url_cipher&&!reason){if(op.recovery_mode==='requires_inputs'){reason='原始临时输入已丢失，无法完成必要后处理，释放预留';code='RECOVERY_INPUTS_UNAVAILABLE';}else{image=await adapter.download(decrypt(op.output_url_cipher,op.id),boundedSignal(providerDeadline('download')*3+1000));await validateOutputImage(image.bytes,image.mime);}}
     }catch(error:any){if(op.output_url_cipher&&error.diagnostic?.httpStatus===410){reason='供应商图片链接已过期，释放未交付预留';code='PROVIDER_OUTPUT_EXPIRED';}
       else{if(error.code!=='PROVIDER_ASYNC_INTERRUPTED')await retryQuery(op,owner,error);continue;}}
     await tx(async c=>{const j=(await c.query('SELECT * FROM jobs WHERE id=$1 FOR UPDATE',[row.id])).rows[0];const item=(await c.query('SELECT * FROM job_items WHERE id=$1 FOR UPDATE',[op.item_id])).rows[0];if(j.lease_owner!==owner||new Date(j.lease_until)<=new Date()||terminalItemStates.has(item.state))return;
      if(j.cancel_requested||new Date(op.deadline_at)<=new Date()){reason='异步结果已取消或超过交付期限，释放预留';code=j.cancel_requested?'PROVIDER_ASYNC_CANCELLED':'PROVIDER_ASYNC_DEADLINE';}
-     if(reason){if(!item.delivery_started_at&&!item.transfer_complete&&!item.delivery_completed_at){await release(c,j,item,reason);await c.query('UPDATE job_items SET safe_error=$2 WHERE id=$1',[item.id,code]);}await c.query("UPDATE async_image_operations SET status=$2,output_url_cipher=NULL,replay_cipher=NULL WHERE id=$1",[op.id,code==='PROVIDER_ASYNC_CANCELLED'?'cancelled':code==='PROVIDER_ASYNC_DEADLINE'?'expired':'failed']);}
+     if(reason){
+      if(unsent){
+       const cancelled=await c.query(`UPDATE async_image_operations SET status='failed',failure_code=$2,output_url_cipher=NULL,replay_cipher=NULL
+        WHERE id=$1 AND status='submitting' AND submit_started_at IS NULL AND remote_id IS NULL`,[op.id,code]);
+       if(!cancelled.rowCount)return;
+       await c.query("UPDATE attempts SET status='not_dispatched',estimated_cost_fen=0 WHERE id=$1",[op.id]);
+       const {rows:[evidence]}=await c.query(`SELECT EXISTS(SELECT 1 FROM generated_outputs WHERE item_id=$1) AS has_stored_output,
+        EXISTS(SELECT 1 FROM async_image_operations WHERE item_id=$1 AND id<>$2 AND status NOT IN ('failed','expired','cancelled','consumed')) AS recoverable_operation`,[item.id,op.id]);
+       if(!evidence.recoverable_operation&&!hasDeliveryEvidence({...item,...evidence})){
+        await release(c,j,item,reason);await c.query('UPDATE job_items SET safe_error=$2 WHERE id=$1',[item.id,code]);
+       }
+      }else{
+       if(!item.delivery_started_at&&!item.transfer_complete&&!item.delivery_completed_at){await release(c,j,item,reason);await c.query('UPDATE job_items SET safe_error=$2 WHERE id=$1',[item.id,code]);}
+       await c.query("UPDATE async_image_operations SET status=$2,output_url_cipher=NULL,replay_cipher=NULL WHERE id=$1",[op.id,code==='PROVIDER_ASYNC_CANCELLED'?'cancelled':code==='PROVIDER_ASYNC_DEADLINE'?'expired':'failed']);
+      }
+     }
      else if(image){if(item.delivery_started_at||item.transfer_complete||item.delivery_completed_at)return;if(item.output_digest&&(item.output_digest!==hash(image.bytes)||item.output_bytes!==image.bytes.length||item.output_mime!==image.mime)){await release(c,j,item,'恢复结果与已发布图片摘要不一致，释放未交付预留');await c.query("UPDATE job_items SET safe_error='RECOVERY_OUTPUT_CHANGED' WHERE id=$1",[item.id]);return;}await publishOutput(c,j,item,image);}
      await refreshJobStatusLocked(c,j);
     });
    }
-   await tx(async c=>{const j=(await c.query('SELECT * FROM jobs WHERE id=$1 FOR UPDATE',[row.id])).rows[0];if(j.lease_owner!==owner)return;const items=(await c.query("SELECT * FROM job_items i WHERE job_id=$1 AND state IN ('pending','running') AND NOT EXISTS(SELECT 1 FROM async_image_operations o WHERE o.item_id=i.id AND o.status NOT IN ('failed','expired','cancelled','consumed')) FOR UPDATE",[row.id])).rows;for(const item of items){await release(c,j,item,'执行进程重启，原始临时输入不可用，本项不再提交');await c.query("UPDATE job_items SET safe_error='RECOVERY_INPUTS_UNAVAILABLE' WHERE id=$1",[item.id]);}await refreshJobStatusLocked(c,j);});
+   await tx(async c=>{
+    const j=(await c.query('SELECT * FROM jobs WHERE id=$1 FOR UPDATE',[row.id])).rows[0];
+    if(j.lease_owner!==owner)return;
+    const items=(await c.query(`SELECT i.*,
+      EXISTS(SELECT 1 FROM generated_outputs WHERE item_id=i.id) AS has_stored_output
+      FROM job_items i WHERE job_id=$1 AND state IN ('pending','running') AND NOT EXISTS(
+       SELECT 1 FROM async_image_operations o WHERE o.item_id=i.id AND o.status NOT IN ('failed','expired','cancelled','consumed')) FOR UPDATE`,[row.id])).rows;
+    for(const item of items){
+     if(hasDeliveryEvidence(item)){
+      await c.query("UPDATE job_items SET state='delivery_uncertain' WHERE id=$1",[item.id]);
+      continue;
+     }
+     await release(c,j,item,'执行进程重启，原始临时输入不可用，本项不再提交');
+     await c.query("UPDATE job_items SET safe_error='RECOVERY_INPUTS_UNAVAILABLE' WHERE id=$1",[item.id]);
+    }
+    await refreshJobStatusLocked(c,j);
+   });
   }finally{clearInterval(heartbeat);controller.abort();await pool.query('UPDATE jobs SET lease_owner=NULL,lease_until=now() WHERE id=$1 AND lease_owner=$2',[row.id,owner]);}
  }
 }

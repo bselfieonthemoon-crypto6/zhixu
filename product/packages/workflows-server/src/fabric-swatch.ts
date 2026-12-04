@@ -56,7 +56,7 @@ export function fabricRecipe(spec:TaskSpec) {
 type FabricRecipe = ReturnType<typeof fabricRecipe>;
 export type ComparisonSample = {label:string; recipe:FabricRecipe; density:string};
 
-export function comparisonSamples(spec:TaskSpec):ComparisonSample[] {
+export function comparisonSamples(spec:TaskSpec,strictSources=false):ComparisonSample[] {
   const base=fabricRecipe(spec);
   if(base.method!=='针织') invalid('对照打样仅适用于针织');
   const sample=(label:string, recipe:FabricRecipe, density='适中')=>({label,recipe,density});
@@ -65,9 +65,15 @@ export function comparisonSamples(spec:TaskSpec):ComparisonSample[] {
     case '比较织法':
       candidates=['平针','1×1 罗纹','桂花针','2×2 罗纹','绞花'].map(structure=>sample(structure,{...base,structure}));
       break;
-    case '比较松紧':
-      candidates=['适中','紧密','疏松'].map(density=>sample(base.structure+' · '+density,base,density));
+    case '比较松紧': {
+      const recipe={...base};
+      if(strictSources){
+        delete recipe.stitchesPer10Cm;
+        delete recipe.rowsPer10Cm;
+      }
+      candidates=['适中','紧密','疏松'].map(density=>sample(base.structure+' · '+density,recipe,density));
       break;
+    }
     case '比较配纱': {
       const yarns=base.yarns;
       if(yarns.length<2 || base.pattern!=='一起织') invalid('比较配纱需要至少两种来纱并使用并织方式');
@@ -87,7 +93,7 @@ export function comparisonSamples(spec:TaskSpec):ComparisonSample[] {
   return candidates.slice(offset);
 }
 
-export async function fabricRequest(spec:TaskSpec,inputs:Map<string,WorkflowImage>,sample?:ComparisonSample):Promise<WorkflowRequest>{
+export async function fabricRequest(spec:TaskSpec,inputs:Map<string,WorkflowImage>,sample?:ComparisonSample,strictSources=false):Promise<WorkflowRequest>{
   const r=sample?.recipe??fabricRecipe(spec), woven=r.method==='梭织';
   const specs=JSON.parse(String(spec.parameters.yarnSpecs||'{}'));
   const notes=String(spec.parameters.notes||'');
@@ -109,8 +115,13 @@ export async function fabricRequest(spec:TaskSpec,inputs:Map<string,WorkflowImag
     ...(r.weftDensity?[ densityHint(r.weftDensity,'纬')]:[]),
     '设定了密度时，成衣微距参考中的线圈大小与放大倍率均不沿用。布面四周留均匀白边，同一尺寸的布样保持正方比例。',
     '同一材料注明的粗细优先；若未指定，以照片和来纱规格为准。只表现输入材料中存在的纤维特征。',
-    ...(sample?['同批保持取景、光照、纱线比例和材质一致。布面松紧效果：'+sample.density+'。保持来纱粗细，以线圈长度与间隙表现松紧。']:[]),
-    notes
+    ...(sample?[(!strictSources||spec.parameters.compareGoal==='比较松紧'
+      ?'同批保持取景、光照、纱线比例和材质一致。布面松紧效果：'+sample.density+'。保持来纱粗细，以线圈长度与间隙表现松紧。'
+      :'同批保持取景和光照一致。每张仅表现本方案采用的组织和来纱组合。')]:[]),
+    ...(strictSources?[
+      '上方配方决定组织、纱线角色与股数、纹样及密度；照片只提供所用来纱的色相和可见纤维表面。材料规格只辅助辨认来纱，不改变明确设定的配方。',
+      ...(notes?['补充说明只细化未设定的外观，不更改配方、来纱和对照变量：'+notes]:[]),
+    ]:[notes]),
   ].filter(Boolean);
   const parts:WorkflowPart[]=[{text:instructions.join('\n')}];
   const images:WorkflowImage[]=[];

@@ -46,7 +46,7 @@ export const singleFields:StudioField[] = [
   {id:'creativePrompt',label:'创作描述',type:'textarea',defaultValue:'',maxLength:8000,hint:'描述想设计的单品，或从预设开始'},
 ];
 
-export const presentationGuidance='真人穿着，白底正面全身商业棚拍，头脚完整，服装约占画面七成。正面柔光展现面料纹理、厚薄和结构线。';
+export const presentationGuidance='呈现方式优先遵循用户的创作描述。用户指定单件商品图、白底成衣或平铺时，画面只展示该成衣。仅在未指定呈现方式时，采用白底正面全身模特棚拍，头脚完整，服装清晰可辨。正面柔光展现面料纹理、厚薄和结构线。';
 export const brandGuidance:Record<string,string>={
   香奈儿:'以撞色滚边、细密织纹和利落比例传达法式精致感。',
   LV:'借鉴旅行用品的包边、拼缝与实用收纳。',

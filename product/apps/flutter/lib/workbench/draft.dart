@@ -1,10 +1,13 @@
 import 'series_item_briefs.dart';
+import 'single_design_prompt.dart';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 import '../studio_api.dart';
+import '../image_input.dart';
 import '../task_policy.dart' show taskAllows, taskActionReason;
 import 'yarn_ticket.dart';
 import 'fabric_recipe.dart';
@@ -270,24 +273,9 @@ class WorkImage {
     String? id,
     String? assetKey,
   }) async {
-    if (file.bytes.length > 12 * 1024 * 1024)
-      throw const FormatException('每张图片最多 12 MB');
-    final codec = await ui.instantiateImageCodec(file.bytes);
-    try {
-      final frame = await codec.getNextFrame();
-      try {
-        return WorkImage(
-          file,
-          frame.image.width / frame.image.height,
-          id: id,
-          assetKey: assetKey,
-        );
-      } finally {
-        frame.image.dispose();
-      }
-    } finally {
-      codec.dispose();
-    }
+    return WorkImage(
+      file, await studioInputAspect(file.bytes), id: id, assetKey: assetKey,
+    );
   }
 
   static Future<WorkImage> sample(String key, String name, {String? id}) async {
@@ -335,6 +323,7 @@ class Selection {
 const photoStandardShots = ['正面', '背面', '侧面', '领口', '袖口', '下摆', '面料'];
 
 class WorkDraft {
+  static const sketchFabricPrompt = '沿线稿保留裁片结构，表现参考面料可见的织纹、厚薄与垂感。';
   List<String> get photoShots {
     const aliases = {
       'front': '正面',
@@ -482,10 +471,39 @@ class WorkDraft {
   }
 
   String get primaryRole => records(tool['inputs']).firstOrNull?['id'] ?? '';
+  bool get usesSingleDesignSketch =>
+      toolId == 'single-design' &&
+      (mode == 'sketch' || mode == 'default' && files['sketch']?.isNotEmpty == true);
+
+  String get singleDesignSketchPrompt {
+    if (params['_singleDesignSketchPrompt'] case final String saved) return saved;
+    if (mode != 'default' || !usesSingleDesignSketch) return '';
+    // Older pages stored the generated text and any handwritten notes together.
+    return singleDesignManualPrompt(
+      params['creativePrompt']?.toString() ?? '',
+      singleDesignAutomaticPrompt(tool, params),
+    );
+  }
+
+  set singleDesignSketchPrompt(String value) =>
+      params['_singleDesignSketchPrompt'] = value;
+
+  void selectSingleDesignSource(String value) {
+    if (mode == 'default') singleDesignSketchPrompt = singleDesignSketchPrompt;
+    mode = value;
+  }
+
+  void clearSingleSketchLayers() {
+    files.remove('_singleSketchAssets');
+    params.remove('_singleSketchDocument');
+  }
+
   bool get analysisOutput => tool['outputKind'] == 'analysis';
   WorkImage? original;
   WorkImage? get source =>
-      toolId == 'elements' && params['anchorMode'] == '回到原稿' && original != null
+      toolId == 'single-design' && !usesSingleDesignSketch
+      ? null
+      : toolId == 'elements' && params['anchorMode'] == '回到原稿' && original != null
       ? original
       : files[primaryRole]?.firstOrNull;
   bool get usesSketchGarment =>
@@ -510,7 +528,9 @@ class WorkDraft {
   WorkDraft(Json tool, {String? id})
     : _tool = tool,
       id = id ?? const Uuid().v4(),
-      mode = (records(tool['modes']).firstOrNull?['id'] ?? 'default'),
+      mode = tool['id'] == 'single-design'
+          ? 'text'
+          : (records(tool['modes']).firstOrNull?['id'] ?? 'default'),
       params = {
         for (final f in records(tool['fields'])) f['id']: f['defaultValue'],
         if (tool['id'] == 'batch-tryon' &&
@@ -544,6 +564,12 @@ class WorkDraft {
 
   void restoreParameters(Json saved) {
     params.addAll(saved);
+    if (toolId == 'pattern-recolor' &&
+        saved['_paletteSourceChosen'] != true &&
+        params['paletteDirection'] != '精确色值替换' &&
+        (saved['colors'] ?? '').toString().trim().isNotEmpty) {
+      params['paletteDirection'] = '自定义';
+    }
     if (toolId == 'dynamic-tryon' &&
         params.containsKey('modelMode') &&
         !saved.containsKey('modelMode')) {
@@ -572,6 +598,16 @@ class WorkDraft {
         params['analyzeStructure'] = true;
         params['sketchView'] = saved['sketchView'] ?? '半幅前片 · 对称补全';
         params['referenceSubject'] = saved['referenceSubject'] ?? '只取上装';
+      }
+      const legacyFabricLine = '按面料参考还原颜色、纹理、光泽与垂感，沿线稿的衣片裁切并缝合，保留原版型。';
+      final prompt = (params['creativePrompt'] ?? '').toString();
+      final lines = prompt.split('\n');
+      if (lines.any((line) => line.trim() == legacyFabricLine)) {
+        final usePreset = params['_garmentPreset'] == '面料填充服装';
+        params['creativePrompt'] = [
+          if (usePreset) sketchFabricPrompt,
+          ...lines.where((line) => line.trim() != legacyFabricLine),
+        ].join('\n').trim();
       }
       if ((saved['garmentColor'] ?? '').toString().isNotEmpty &&
           !saved.containsKey('colorSource')) {
@@ -629,10 +665,15 @@ class WorkDraft {
       toolId == 'virtual-fitting' || toolId == 'dynamic-tryon';
 
   bool showInput(String k) {
+    if (toolId == 'single-design' && k == 'sketch') return usesSingleDesignSketch;
     if (isModelFitting && params.containsKey('modelMode') && k == 'model')
       return params['modelMode'] == '使用模特照片';
     if (toolId == 'scene-swap' && k == 'background')
       return params['scene'] == '自定义';
+    if (toolId == 'pattern-transfer' && k == 'styleReference')
+      return params['style'] == '跟随风格参考图';
+    if (toolId == 'pose-variants' && k == 'poseReference')
+      return !usesTextPose;
     if (toolId == 'sketch' && k == 'model')
       return usesSketchGarment && params['presentation'] == '模特上身 · 正面';
     if (['knit', 'revision'].contains(toolId) &&
@@ -648,6 +689,15 @@ class WorkDraft {
   }
 
   bool showField(String k) {
+    if (usesSingleDesignSketch) return k == 'creativePrompt';
+    if (toolId == 'detail-page' && k == 'productInfo' &&
+        params['copyMode'] == '留白，后期排字') {
+      return false;
+    }
+    if (toolId == 'elements' && k == 'elementPlacement' && selections.isNotEmpty)
+      return false;
+    if (toolId == 'hero-optimize' && k == 'creativePrompt' && fixedHeroBackground)
+      return false;
     if (toolId == 'hero-optimize' && k == 'framing')
       return (params['optimizations'] ?? '')
           .toString()
@@ -655,16 +705,30 @@ class WorkDraft {
           .contains('居中构图');
     if (toolId == 'swatch' && fabricMethod != '原探索')
       return ['sampleSize', 'notes'].contains(k);
+    if (toolId == 'pattern-generate' && params['transfer'] == '线稿提取')
+      return k == 'transfer';
     if (k == 'creativePrompt' &&
-        (toolId == 'print-placement' && params['technique'] == '平面定位校样' ||
+        (toolId == 'pose-variants' && !usesTextPose ||
+            isModelFitting && params['poseLibraryId'] != null ||
+            toolId == 'lineart-extract' && params['lineDetail'] == '仅外轮廓' ||
+            toolId == 'print-placement' && params['technique'] == '平面定位校样' ||
             toolId == 'seamless-repeat' && params['repeatType'] == '镜像四方连续' ||
-            toolId == 'pattern-extract' && params['extractMode'] == '平面原稿描线')) {
+            toolId == 'pattern-extract' &&
+                ['平面原稿描线', '去色线稿'].contains(params['extractMode']))) {
       return false;
     }
-    if (toolId == 'pattern-recolor' &&
-        params['paletteDirection'] == '精确色值替换' &&
-        ['creativePrompt', 'colors'].contains(k)) {
-      return false;
+    if (toolId == 'pattern-recolor') {
+      if (k == 'colors') return params['paletteDirection'] == '自定义';
+      if (k == 'creativePrompt' && params['paletteDirection'] == '精确色值替换')
+        return false;
+    }
+    if (toolId == 'series-design') {
+      final inherited = (params['inherit'] ?? '').toString().split(',');
+      if (['paletteDirection', 'palettePlan'].contains(k) &&
+          inherited.contains('配色')) {
+        return false;
+      }
+      if (k == 'fabrics' && inherited.contains('材质')) return false;
     }
     if (usesSketchGarment && k == 'notes') return false;
     if (usesSketchGarment &&
@@ -693,6 +757,8 @@ class WorkDraft {
       if (k == 'patternScale')
         return ['参考图', '自定义'].contains(params['patternSource']);
     }
+    if (toolId == 'recolor' && mode == 'manual' && k == 'colorStrategy')
+      return false;
     if (toolId == 'recolor' &&
         ['useToneOverride', 'deepTone', 'lightTone'].contains(k))
       return mode == 'family' &&
@@ -740,6 +806,9 @@ class WorkDraft {
       .map(
         (v) => {
           ...v,
+          if (usesSingleDesignSketch && v['id'] == 'sketch' ||
+              toolId == 'pattern-transfer' && v['id'] == 'styleReference')
+            'required': true,
           if (v['requiredWhen'] case final Map conditions
               when conditions.isNotEmpty &&
                   conditions.entries.every(
@@ -871,11 +940,39 @@ class WorkDraft {
         spec['parameters']['yarnSpecs'] == jsonEncode(yarnSpecs);
   }
 
+  bool get usesTextPose =>
+      toolId == 'pose-variants' &&
+      (params['_poseRequestSource'] == 'text' ||
+          params['_poseRequestSource'] == null &&
+              !hasPoseReference &&
+              (params['creativePrompt'] ?? '').toString().trim().isNotEmpty);
+
+  bool get hasPoseReference =>
+      files['poseReference']?.isNotEmpty == true ||
+      ((params['poseLibraryIds'] ?? params['poseLibraryId'] ?? '') as String)
+          .isNotEmpty;
+
+  bool get fixedHeroBackground =>
+      (params['optimizations'] ?? '').toString().split(',').contains('纯白背景');
+
   bool get usesUploadedPose =>
       toolId == 'pose-variants' &&
+      !usesTextPose &&
       files['poseReference']?.isNotEmpty == true &&
       !(params['_preferLibraryPoses'] == true &&
           (params['poseLibraryIds'] ?? params['poseLibraryId'] ?? '') != '');
+
+  String? get localScopeConflict {
+    final parts = (params['parts'] ?? '').toString().split(',');
+    final preserve = (params['preserve'] ?? '').toString().split(',');
+    final clashes = [
+      if (parts.contains('领口') && preserve.contains('领型')) '领口与领型',
+      if (parts.contains('口袋') && preserve.contains('口袋')) '口袋',
+    ];
+    return clashes.isEmpty
+        ? null
+        : '${clashes.join('、')}同时被设为改款与保留，请调整选项。';
+  }
 
   String get fittingPairing {
     final choice = params['pairing'] as String? ?? '自动配对';
@@ -976,10 +1073,19 @@ class WorkDraft {
     }
     final p = <String, dynamic>{
       for (final f in fields)
-        if ((!boxed || f['id'] == 'annotations') &&
+        if (toolId != 'single-design' &&
+            (!boxed || f['id'] == 'annotations') &&
             (!local || f['id'] != 'annotations'))
           f['id']: params[f['id']],
     };
+    if (toolId == 'single-design') {
+      final text = params['creativePrompt']?.toString().trim() ?? '';
+      p['creativePrompt'] = usesSingleDesignSketch
+          ? singleDesignSketchPrompt.trim()
+          : text.isEmpty && mode == 'default'
+          ? singleDesignAutomaticPrompt(tool, params)
+          : text;
+    }
     if (toolId == 'series-design' && p.containsKey('itemBriefs')) {
       final selected = (p['garments'] as String? ?? '').split(',');
       final entries = readSeriesItemBriefs(p['itemBriefs'] as String? ?? '');
@@ -987,6 +1093,7 @@ class WorkDraft {
       p['itemBriefs'] = writeSeriesItemBriefs(entries);
     }
     if (toolId == 'pose-variants' &&
+        !usesTextPose &&
         !usesUploadedPose &&
         params['poseLibraryIds'] != null) {
       p['poseLibraryIds'] = params['poseLibraryIds'];
@@ -995,6 +1102,7 @@ class WorkDraft {
     if ((toolId == 'look' && mode == 'single' ||
             tryonModel ||
             tool['poseLibrary'] == true) &&
+        !usesTextPose &&
         !usesUploadedPose &&
         params['poseLibraryId'] != null &&
         ['generate', 'retry'].contains(operation)) {
@@ -1017,6 +1125,23 @@ class WorkDraft {
       ]);
     }
     if (local && selections.isNotEmpty) {
+      for (final (firstIndex, first) in selections.indexed) {
+        for (final (secondIndex, second) in selections.indexed.skip(firstIndex + 1)) {
+          if (first.note.trim() == second.note.trim() &&
+              first.reference?.id == second.reference?.id) {
+            continue;
+          }
+          final overlap = first.box.intersect(second.box);
+          if (overlap.width > .00001 && overlap.height > .00001) {
+            throw WorkInputIssue(
+              '选区 ${firstIndex + 1} 和 ${secondIndex + 1} 重叠，且修改要求不同。',
+              WorkInputTarget.region,
+              second.id,
+              '调整选区或统一说明',
+            );
+          }
+        }
+      }
       p['regionNotes'] = jsonEncode([
         for (final selection in selections)
           {
@@ -1031,17 +1156,13 @@ class WorkDraft {
       ]);
     }
     if (toolId == 'single-design' &&
-        (p['category'] ?? '') == '' &&
-        p.entries.any(
-          (e) =>
-              !['brand', 'creativePrompt'].contains(e.key) &&
-              (e.value ?? '').toString().trim().isNotEmpty,
-        )) {
+        !usesSingleDesignSketch &&
+        p['creativePrompt'] == '') {
       throw const WorkInputIssue(
-        '使用设计选项时请先选择服装品类',
+        '请输入创作描述，或选择服装品类自动生成',
         WorkInputTarget.field,
-        'category',
-        '选择服装品类',
+        'creativePrompt',
+        '填写创作描述',
       );
     }
     if (toolId == 'outpaint' &&
@@ -1083,6 +1204,22 @@ class WorkDraft {
         ]);
     }
     final noBrief = (p['creativePrompt'] ?? '').toString().trim().isEmpty;
+    if (localScopeConflict case final String conflict when local) {
+      throw WorkInputIssue(
+        conflict,
+        WorkInputTarget.field,
+        'preserve',
+        '调整保留特征',
+      );
+    }
+    if (usesTextPose && noBrief) {
+      throw const WorkInputIssue(
+        '请填写希望模特采用的动作',
+        WorkInputTarget.field,
+        'creativePrompt',
+        '填写动作描述',
+      );
+    }
     if (local &&
         noBrief &&
         (p['parts'] ?? '').toString().trim().isEmpty &&
@@ -1165,9 +1302,10 @@ class WorkDraft {
         p['sketchWorkflow'] = 'garment-v1';
         if (fabric && params['analyzeStructure'] == true)
           p['analyzeStructure'] = true;
-        p['creativePrompt'] = (params['creativePrompt'] ?? '')
-            .toString()
-            .trim();
+        final prompt = (params['creativePrompt'] ?? '').toString();
+        p['creativePrompt'] = fabric
+            ? prompt.trim()
+            : prompt.replaceFirst(sketchFabricPrompt, '').trim();
         if (!fabric || params['colorSource'] == '自定义') {
           final color = (params['garmentColor'] ?? '').toString();
           if (color.isNotEmpty && (!fabric || color == params['colorDetail']))
@@ -1558,7 +1696,9 @@ class WorkDraft {
     }
     return {
       'toolId': local ? localId : toolId,
-      'mode': mode,
+      'mode': toolId == 'single-design'
+          ? (usesSingleDesignSketch ? 'sketch' : 'text')
+          : mode,
       'operation': operation,
       if ((params['_keepDetails'] as String? ?? '').isNotEmpty)
         'keepDetails': params['_keepDetails'],
@@ -1576,7 +1716,10 @@ class WorkDraft {
     if (original != null) original!.id: original!,
     if (toolId == 'elements' && source?.file.galleryId != null)
       source!.file.galleryId!: source!,
-    for (final e in files.entries.where((e) => !e.key.startsWith('_')))
+    for (final e in files.entries.where((e) =>
+      !e.key.startsWith('_') &&
+      (toolId != 'single-design' || e.key != 'sketch' || usesSingleDesignSketch),
+    ))
       for (final image in e.value) image.id: image,
     for (final region in selections)
       if (region.reference != null) region.reference!.id: region.reference!,
@@ -1587,6 +1730,7 @@ class PendingSubmission {
   final Json spec, quote;
   final Map<String, WorkImage> files;
   String? jobId;
+  Json? queue;
   String? overrideToken;
   Json? productionBaseline;
   PendingSubmission(this.spec, this.quote, this.files);
@@ -1599,30 +1743,55 @@ class PendingSubmission {
           )
         : await api.get('/jobs/$jobId');
     jobId = job['id'];
+    if (job['queue'] is Map) queue = Json.from(job['queue']);
     final requiresUpload = ['awaiting_upload', 'ready'].contains(job['status']);
     if (!taskAllows(job, 'resume', fallback: requiresUpload)) {
       if (!requiresUpload) return jobId!;
       throw FormatException(taskActionReason(job, 'resume') ?? '此任务暂时无法继续提交');
     }
     final original = await api.get('/jobs/$jobId/submission');
-    final uploaded = <String>{};
+    final uploaded = <String>{
+      if (original['uploadedInputIds'] case final List ids) ...ids.whereType<String>(),
+    };
     for (final descriptor in records(original['spec']['inputs'])) {
       final id = descriptor['inputId'] as String;
       if (!uploaded.add(id)) continue;
       final file = files[id];
       if (file == null || file.digest != descriptor['sha256'])
         throw const FormatException('输入图已更换，请取消任务后重新提交');
-      await api.putBytes(
-        '/jobs/$jobId/inputs/$id',
-        file.file.bytes,
-        mime: file.file.mime,
-        headers: {'X-Upload-Grant': original['uploadGrant']},
-      );
+      await upload(api, id, file, original['uploadGrant'] as String);
     }
-    await api.post('/jobs/$jobId/start', {}, {
+    final started = await api.post('/jobs/$jobId/start', {}, {
       'Idempotency-Key': 'start-$jobId',
     });
+    if (started is Map && started['queue'] is Map) {
+      queue = Json.from(started['queue']);
+    }
     return jobId!;
+  }
+
+  Future<void> upload(StudioApi api, String id, WorkImage file, String grant) async {
+    final random = Random();
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await api.putBytes(
+          '/jobs/$jobId/inputs/$id',
+          file.file.bytes,
+          mime: file.file.mime,
+          headers: {'X-Upload-Grant': grant},
+        );
+        return;
+      } on ApiFailure catch (failure) {
+        if (attempt >= 11 ||
+            !['UPLOAD_CAPACITY', 'MEMORY_RELAY_BUSY'].contains(failure.code)) {
+          rethrow;
+        }
+        final seconds = (failure.retryAfterSeconds ?? 5).clamp(1, 15).toInt();
+        await Future<void>.delayed(
+          Duration(milliseconds: seconds * 1000 + random.nextInt(1200)),
+        );
+      }
+    }
   }
 }
 
@@ -1646,6 +1815,7 @@ WorkDraft? restoreJobDraft(Json job, WorkCatalog catalog) {
   final draft = WorkDraft(catalog.tool(spec['toolId']))..mode = spec['mode'];
   draft.title = '${draft.tool['name']} · 恢复任务';
   final p = spec['parameters'] as Json;
+  final sketchOnly = draft.toolId == 'single-design' && draft.mode == 'sketch';
   draft.restoreParameters({
     for (final k in [
       ...draft.params.keys,
@@ -1660,8 +1830,11 @@ WorkDraft? restoreJobDraft(Json job, WorkCatalog catalog) {
       'viewRegions',
       if (draft.toolId == 'angle-display') 'detailType',
     ])
-      if (p.containsKey(k)) k: p[k],
+      if (p.containsKey(k) && !(sketchOnly && k == 'creativePrompt')) k: p[k],
   });
+  if (sketchOnly) {
+    draft.singleDesignSketchPrompt = p['creativePrompt']?.toString() ?? '';
+  }
   final fixedFabric = readFabricRecipe(p['fabricRecipe']);
   if (draft.toolId == 'swatch' && fixedFabric != null) {
     draft.params['_fabricMethod'] = p['compareGoal'] != null
@@ -1702,6 +1875,10 @@ WorkDraft? restoreJobDraft(Json job, WorkCatalog catalog) {
     if (roles.contains(role)) (draft.files[role] ??= []).add(image);
     if (p['${role}Crop'] is String)
       draft.params['_crop:$role:$id'] = jsonDecode(p['${role}Crop']);
+  }
+  if (draft.toolId == 'pattern-transfer' &&
+      draft.files['styleReference']?.isNotEmpty == true) {
+    draft.params['style'] = '跟随风格参考图';
   }
   if (draft.toolId == 'batch-tryon' && p['pairSelection'] is String) {
     final selected = (jsonDecode(p['pairSelection']) as List)

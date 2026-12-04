@@ -71,6 +71,23 @@ class _ComparisonState extends State<StyleComparisonPage> {
     for (final r in widget.rows)
       widget.api.bytes('/gallery/${r['id']}/content'),
   ];
+  late final differences = [
+    for (final row in widget.rows)
+      Map<String, String>.from(row['comparisonSettings'] ?? const {}),
+  ];
+  late final differentFields = differences
+      .expand((settings) => settings.keys)
+      .toSet()
+      .where(
+        (field) =>
+            differences
+                .map((settings) => settings[field])
+                .nonNulls
+                .toSet()
+                .length >
+            1,
+      )
+      .toList();
   Json? savedVersion;
   bool busy = false;
   @override
@@ -142,7 +159,11 @@ class _ComparisonState extends State<StyleComparisonPage> {
     body: ListView(
       padding: StudioStyle.pageInsets(c),
       children: [
-        const Text('双指放大或拖动图片，同步查看各方案的细节。'),
+        const Text('放大或拖动任一图片，同步查看各方案的细节。'),
+        if (differentFields.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('设置差异 · ${differentFields.join('、')}'),
+        ],
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (c, b) {
@@ -193,6 +214,23 @@ class _ComparisonState extends State<StyleComparisonPage> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
+                          if (differentFields.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 4,
+                                children: [
+                                  for (final field in differentFields)
+                                    Text(
+                                      '$field  ${differences[i][field] ?? '无记录'}',
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(c).textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ),
                           TextButton(
                             onPressed: busy ? null : () => save(r['id']),
                             child: const Text('定为主方案'),

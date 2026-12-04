@@ -94,7 +94,7 @@ export function registerStyleReviews(route:any,user:any){
  });
  route('GET','/public/style-reviews/:token/images/:image',async(req:any,reply:any)=>{
   const image=uuid.parse(req.params.image),token=shareKey.parse(req.params.token);
-  acquireDownload('review:'+token,reply);
+  acquireDownload('review:'+token,reply,true);
   const {rows:[r]}=await pool.query(`SELECT o.content,i.output_mime FROM generated_outputs o JOIN job_items i ON i.id=o.item_id
     JOIN (SELECT s.user_id,r.candidates ${shareLookup}) access ON access.user_id=o.user_id AND o.item_id=ANY(access.candidates)
     WHERE o.item_id=$2 AND NOT o.trashed`,[token,image]);

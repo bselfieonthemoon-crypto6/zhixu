@@ -34,12 +34,15 @@ export function registerPromotionRoutes({route,admin}:Routes) {
     const [summary,channels]=await Promise.all([
       pool.query(`SELECT public_site_url AS "publicSiteUrl",default_rate_bps AS "defaultRateBps",
           coalesce(b.outstanding,0)::text AS "outstandingFen",coalesce(b.paid_out,0)::text AS "paidOutFen",
+          coalesce(b.reserved,0)::text AS "reservedPayoutFen",
           (SELECT count(*)::int FROM affiliate_agents) AS agents,
           (SELECT count(*)::int FROM affiliate_applications WHERE status='pending') AS "pendingApplications"
         FROM affiliate_settings CROSS JOIN (
-          SELECT sum(greatest(balance,0)) AS outstanding,sum(paid) AS paid_out
-          FROM (SELECT sum(delta_fen) AS balance,-sum(delta_fen) FILTER (WHERE kind='payout') AS paid
+          SELECT sum(greatest(balance-coalesce(pending.amount_fen,0),0)) AS outstanding,
+                 sum(paid) AS paid_out,sum(pending.amount_fen) AS reserved
+          FROM (SELECT agent_id,sum(delta_fen) AS balance,-sum(delta_fen) FILTER (WHERE kind='payout') AS paid
                 FROM affiliate_entries GROUP BY agent_id) by_agent
+          LEFT JOIN affiliate_settlements pending ON pending.agent_id=by_agent.agent_id AND pending.status='pending'
         ) b WHERE singleton`),
       pool.query(`WITH customers AS (
         SELECT u.id,coalesce(u.promotion_source,'untracked') AS source,

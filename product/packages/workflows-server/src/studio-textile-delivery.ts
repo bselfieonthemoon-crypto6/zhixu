@@ -174,6 +174,27 @@ function visibleDifference(data:Buffer,a:number,b:number){
  return Math.max(Math.abs(alphaA-alphaB),difference/3);
 }
 
+// A flat-ground original is usable as a cell when the entire border has a
+// common ground and the interior contains artwork. Fitting this cell only
+// changes its scale and padding, never the shape of an individual motif.
+export async function repeatFlatGround(source:WorkflowImage,width:number,height:number):Promise<WorkflowImage|undefined>{
+ const {data,info:{width:sourceWidth,height:sourceHeight}}=await sharp(source.bytes).rotate()
+  .toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});
+ if(Math.min(sourceWidth,sourceHeight)<24)return;
+ const border=Math.max(1,Math.floor(Math.min(sourceWidth,sourceHeight)*.018));
+ let motif=false;
+ for(let y=0;y<sourceHeight;y++)for(let x=0;x<sourceWidth;x++){
+  const at=(y*sourceWidth+x)*4;
+  if(x<border||y<border||x>=sourceWidth-border||y>=sourceHeight-border){
+   if(visibleDifference(data,0,at)>4)return;
+  }else if(visibleDifference(data,0,at)>24)motif=true;
+ }
+ if(!motif)return;
+ const background={r:data[0]!,g:data[1]!,b:data[2]!,alpha:data[3]!/255};
+ return losslessDelivery(sharp(data,{raw:{width:sourceWidth,height:sourceHeight,channels:4}})
+  .resize(width,height,{fit:'contain',background}));
+}
+
 // A generated frame can make opposite borders identical while cutting every
 // diagonal stripe a few pixels inside. Look for an abrupt, flat-sided cut.
 function clippedMargin(grid:PixelGrid,horizontal:boolean,fromEnd:boolean){
@@ -215,16 +236,31 @@ function repeatingPeriod(grid:PixelGrid,horizontal:boolean,left:number,right:num
  return bestError<4.5?best:0;
 }
 
-async function rebuildFramedRepeat(grid:PixelGrid,mode:string):Promise<WorkflowImage|undefined>{
+function fittedRepeatPeriod(grid:PixelGrid,horizontal:boolean){
+ const length=horizontal?grid.width:grid.height;
+ // Ignore the outer edit band when measuring the existing repeat phase.
+ const x=Math.floor(grid.width*.035),y=Math.floor(grid.height*.035);
+ const period=repeatingPeriod(grid,horizontal,x,x,y,y);
+ if(!period||period<length/12)return 0;
+ const covered=period*Math.round(length/period);
+ const difference=Math.abs(length-covered);
+ // Small dimension errors can be corrected by a whole-cell crop. Large
+ // changes would visibly alter motif proportions or spacing.
+ return difference>2&&difference/length<.07?period:0;
+}
+
+async function rebuildRepeat(grid:PixelGrid,mode:string):Promise<WorkflowImage|undefined>{
  const {width,height,data}=grid;
  const x=mode!=='二方连续（纵）',y=mode!=='二方连续（横）';
  const left=x?clippedMargin(grid,true,false):0,right=x?clippedMargin(grid,true,true):0;
  const top=y?clippedMargin(grid,false,false):0,bottom=y?clippedMargin(grid,false,true):0;
  const framedX=left>0&&right>0,framedY=top>0&&bottom>0;
- if(!framedX&&!framedY)return;
- const cellW=framedX?repeatingPeriod(grid,true,left,right,top,bottom):width;
- const cellH=framedY?repeatingPeriod(grid,false,left,right,top,bottom):height;
- if(!cellW||!cellH)throw Object.assign(new Error('边框遮断纹样且无法确认连续周期'),{code:'PATTERN_REPEAT_DISCONTINUITY'});
+ const periodX=framedX?repeatingPeriod(grid,true,left,right,top,bottom):x?fittedRepeatPeriod(grid,true):0;
+ const periodY=framedY?repeatingPeriod(grid,false,left,right,top,bottom):y?fittedRepeatPeriod(grid,false):0;
+ if((framedX&&!periodX)||(framedY&&!periodY))
+  throw Object.assign(new Error('边框遮断纹样且无法确认连续周期'),{code:'PATTERN_REPEAT_DISCONTINUITY'});
+ if(!periodX&&!periodY)return;
+ const cellW=periodX||width,cellH=periodY||height;
  const cell=await sharp(data,{raw:{width,height,channels:4}}).extract({left:Math.floor((width-cellW)/2),top:Math.floor((height-cellH)/2),width:cellW,height:cellH}).png().toBuffer();
  const canvasW=cellW*Math.max(1,Math.round(width/cellW)),canvasH=cellH*Math.max(1,Math.round(height/cellH));
  const tiled=await sharp({create:{width:canvasW,height:canvasH,channels:4,background:'#00000000'}}).composite([{input:cell,tile:true,gravity:'northwest'}]).png().toBuffer();
@@ -234,7 +270,7 @@ async function rebuildFramedRepeat(grid:PixelGrid,mode:string):Promise<WorkflowI
 export async function closeRepeatEdges(candidate:WorkflowImage,mode:string,checkFrame=true):Promise<WorkflowImage>{
  const {data,info:{width,height,channels}}=await sharp(candidate.bytes).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({resolveWithObject:true});
  if(checkFrame){
-  const repaired=await rebuildFramedRepeat({data,width,height},mode);
+  const repaired=await rebuildRepeat({data,width,height},mode);
   if(repaired)return closeRepeatEdges(repaired,mode,false);
  }
  const soften=(axis:'x'|'y')=>{
@@ -276,6 +312,9 @@ export async function closeRepeatEdges(candidate:WorkflowImage,mode:string,check
    for(let d=0;d<band;d++){
     const weight=0.5*(1+Math.cos(Math.PI*d/band));
     const a=pixel(d),b=pixel(length-1-d);
+    // A motif crossing a valid seam can naturally change from ink to ground.
+    // Leave those transitions intact instead of blending its silhouette.
+    if(visibleDifference(data,a,b)>32)continue;
     const share=weight/2,alphaA=data[a+3]!,alphaB=data[b+3]!;
     const outAlphaA=(1-share)*alphaA+share*alphaB,outAlphaB=(1-share)*alphaB+share*alphaA;
     for(let c=0;c<3;c++){

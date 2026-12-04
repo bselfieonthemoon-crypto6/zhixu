@@ -523,7 +523,8 @@ class _ConsoleLoginFrame extends StatelessWidget {
 
 const _permissionNames = {
   '*': '全部管理权限',
-  'users.read': '用户与日志查看',
+  'users.read': '用户与任务查看',
+  'audit.read': '审计日志查看',
   'support.manage': '客服留言处理',
   'billing.read': '财务查看',
   'billing.adjust': '财务处理',

@@ -56,7 +56,7 @@ export function mayFallback(role:ProviderRole,error:any,signal?:AbortSignal){
  const unsent=error?.diagnostic?.dispatch==='not_sent'&&error?.diagnostic?.operationDispatch!=='sent';
  if(['ERR_TLS_CERT_ALTNAME_INVALID','CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT'].includes(error?.networkCode))return unsent;
  if(role==='image'&&(error?.diagnostic?.brInputRejected||['PROVIDER_INPUT_REJECTED','PROVIDER_ASYNC_CANCELLED'].includes(code)))return false;
- if(role==='image'&&code==='IMAGE_MODEL_SETTING_UNSUPPORTED')return unsent;
+ if(code==='PROVIDER_EGRESS_DENIED'||role==='image'&&code==='IMAGE_MODEL_SETTING_UNSUPPORTED')return unsent;
  if(role==='image'&&code==='PROVIDER_ASYNC_FAILED')return true;
  const retryable=['PROVIDER_TIMEOUT','PROVIDER_UNCERTAIN','PROVIDER_HTTP_ERROR','PROVIDER_INVALID_JSON','PROVIDER_INVALID_RESPONSE','PROVIDER_SCHEMA_MISMATCH','PROVIDER_INVALID_IMAGE','PROVIDER_ASPECT_MISMATCH'];
  if(!retryable.includes(code))return false;
@@ -67,7 +67,8 @@ export function mayFallback(role:ProviderRole,error:any,signal?:AbortSignal){
 export function normalizeProviderFailure(role:ProviderRole,error:any){const code=String(error?.code??'');if(role!=='image'||!['PROVIDER_INVALID_JSON','PROVIDER_INVALID_RESPONSE','PROVIDER_SCHEMA_MISMATCH'].includes(code)||error.diagnostic?.stage==='output_download'||error.diagnostic?.dispatch==='not_sent'&&error.diagnostic?.operationDispatch!=='sent')return error;return Object.assign(new Error('PROVIDER_UNCERTAIN'),{code:'PROVIDER_UNCERTAIN',diagnostic:{...error.diagnostic,stage:'image_request',operationDispatch:'sent',responseFailureCode:code,...(['envelope','content','image_response'].includes(error.diagnostic?.stage)?{responseFailureStage:error.diagnostic.stage}:{})}});}
 type Candidate={id:string;model:string;services:any;capabilities?:string[]};
 type RoutingEvent={role:ProviderRole;providerId:string;model:string;event:'attempt'|'fallback'|'completed'|'skipped'};
-type Dispatch=<T>(id:string,role:ProviderRole,call:()=>Promise<T>)=>Promise<T>;
+export type ProviderAdmission={signal?:AbortSignal;waitForProbe?:boolean};
+type Dispatch=<T>(id:string,role:ProviderRole,call:()=>Promise<T>,admission?:ProviderAdmission)=>Promise<T>;
 export function fallbackServices(
  candidates:Record<ProviderRole,Candidate[]>,signal:AbortSignal,
  onEvent:(event:RoutingEvent)=>Promise<void>=async()=>{},
@@ -75,26 +76,44 @@ export function fallbackServices(
 ):any{
  const call=(role:ProviderRole,method:'vision'|'edit')=>async(request:any)=>{
   const list=candidates[role].filter(p=>!request.regionMask||p.capabilities?.includes('image-edit-mask-region-v1'));
+  const admissionSignal=request.signal?AbortSignal.any([signal,request.signal]):signal;
   let last:any,skipped:string|undefined;
+  let probing:Candidate|undefined;
+  const event=(p:Candidate,type:RoutingEvent['event'])=>onEvent({role,providerId:p.id,model:p.model,event:type});
+  const invoke=(p:Candidate,waitForProbe=false)=>dispatch(p.id,role,async()=>{
+   if(admissionSignal.aborted)throw new Error('CANCELLED');
+   await event(p,'attempt');
+   return p.services[method](request);
+  },{signal:admissionSignal,waitForProbe});
   for(const p of list){
-   if(signal.aborted||request.signal?.aborted)throw new Error('CANCELLED');
-   const event=(type:RoutingEvent['event'])=>onEvent({role,providerId:p.id,model:p.model,event:type});
+   if(admissionSignal.aborted)throw new Error('CANCELLED');
    let result;
    try{
-    result=await dispatch(p.id,role,async()=>{
-     if(signal.aborted||request.signal?.aborted)throw new Error('CANCELLED');
-     await event('attempt');
-     return p.services[method](request);
-    });
+    result=await invoke(p);
    }catch(caught){
     const error=normalizeProviderFailure(role,caught);
-    if(error?.code==='PROVIDER_CHANNEL_COOLDOWN'||error?.code==='PROVIDER_CHANNEL_PAUSED'){skipped=error.code;await event('skipped');continue;}
+    if(error?.code==='PROVIDER_CHANNEL_COOLDOWN'||error?.code==='PROVIDER_CHANNEL_PAUSED'){
+     if(error.probeInProgress)probing??=p;
+     skipped=error.code;
+     await event(p,'skipped');
+     continue;
+    }
     last=error;
-    if(!mayFallback(role,error,signal)||request.signal?.aborted||p===list.at(-1))throw error;
-    await event('fallback');
+    if(!mayFallback(role,error,admissionSignal)||p===list.at(-1)&&!probing)throw error;
+    await event(p,'fallback');
     continue;
    }
-   await event('completed');
+   await event(p,'completed');
+   return result;
+  }
+  if(probing){
+   let result;
+   try{result=await invoke(probing,true);}
+   catch(error:any){
+    if(last&&['PROVIDER_CHANNEL_COOLDOWN','PROVIDER_CHANNEL_PAUSED'].includes(error?.code))throw last;
+    throw normalizeProviderFailure(role,error);
+   }
+   await event(probing,'completed');
    return result;
   }
   if(last)throw last;

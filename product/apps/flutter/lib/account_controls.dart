@@ -222,6 +222,8 @@ const labels = <String, String>{
   'originalAmountFen': '原价（元）',
   'paidAmountFen': '实付（元）',
   'balanceFen': '佣金余额（元）',
+  'availablePayoutFen': '可结算佣金（元）',
+  'reservedPayoutFen': '待打款（元）',
   'paidOrderCount': '已支付订单数（含已退款）',
   'netCommissionFen': '累计净佣金（元）',
   'deltaFen': '变动（元）',
@@ -531,11 +533,13 @@ class ApiRecords extends StatefulWidget {
     required this.path,
     required this.title,
     this.onTap,
+    this.rowSummary,
     this.searchable = false,
   });
   final StudioApi api;
   final String path, title;
   final void Function(Json)? onTap;
+  final (String, String) Function(Json)? rowSummary;
   final bool searchable;
   @override
   State<ApiRecords> createState() => _ApiRecordsState();
@@ -705,14 +709,16 @@ class _ApiRecordsState extends State<ApiRecords> {
               'createdAt',
               'reason',
             ];
+            final summary = widget.rowSummary?.call(row);
             return StudioListRow(
               child: ListTile(
-                title: Text(statuses[title] ?? title),
+                title: Text(summary?.$1 ?? statuses[title] ?? title),
                 subtitle: Text(
-                  keys2
-                      .where((k) => row[k] != null)
-                      .map((k) => '${labels[k]} ${displayValue(k, row[k])}')
-                      .join(' · '),
+                  summary?.$2 ??
+                      keys2
+                          .where((k) => row[k] != null)
+                          .map((k) => '${labels[k]} ${displayValue(k, row[k])}')
+                          .join(' · '),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => widget.onTap != null
@@ -762,6 +768,9 @@ class FinancialJournal {
   final bool admin;
   final String prefix, scope;
   final prefs = SharedPreferencesAsync();
+  static final _settlementPath = RegExp(
+    r'^/admin/affiliates/[a-f0-9-]+/settlements(?:/[a-f0-9-]+/resolve)?$',
+  );
   static String signature(String path, Json body) {
     final keys = body.keys.toList()..sort();
     return jsonEncode([
@@ -779,9 +788,10 @@ class FinancialJournal {
         key.length > 128)
       return false;
     if (admin) {
-      return RegExp(
-            r'^/admin/(affiliates|affiliates/applications/[a-f0-9-]+/review|affiliates/[a-f0-9-]+/payouts|wallets/[a-f0-9-]+/adjustments|orders/[a-f0-9-]+/(check-payment|refunds)|refunds/[a-f0-9-]+/reconcile|payment-reconciliations/[a-f0-9-]+/resolve|jobs/[a-f0-9-]+/items/[a-f0-9-]+/resolve-delivery)$',
-          ).hasMatch(path) &&
+      return (_settlementPath.hasMatch(path) ||
+              RegExp(
+                r'^/admin/(affiliates|affiliates/applications/[a-f0-9-]+/review|affiliates/[a-f0-9-]+/payouts|wallets/[a-f0-9-]+/adjustments|orders/[a-f0-9-]+/(check-payment|refunds)|refunds/[a-f0-9-]+/reconcile|payment-reconciliations/[a-f0-9-]+/resolve|jobs/[a-f0-9-]+/items/[a-f0-9-]+/resolve-delivery)$',
+              ).hasMatch(path)) &&
           body['reason'] is String &&
           body.keys.every(
             {
@@ -850,19 +860,31 @@ class FinancialJournal {
         'Idempotency-Key': intent['key'] as String,
       });
     } on ApiFailure catch (e) {
-      // These checkout errors are returned before the order transaction commits.
+      // These errors leave the order or settlement transaction uncommitted.
       final rejected =
-          !admin &&
-          ((e.status == 400 &&
-                  {
-                    'INVALID_REQUEST',
-                    'TOPUP_AMOUNT_INVALID',
-                  }.contains(e.code)) ||
-              (e.status == 409 &&
-                  {
-                    'PACKAGE_UNAVAILABLE',
-                    'TOPUP_RULE_CHANGED',
-                  }.contains(e.code)));
+          (admin &&
+              _settlementPath.hasMatch(path) &&
+              {
+                'INVALID_REQUEST',
+                'AFFILIATE_NOT_FOUND',
+                'AFFILIATE_BALANCE_INSUFFICIENT',
+                'AFFILIATE_REFERENCE_CONFLICT',
+                'AFFILIATE_SETTLEMENT_PENDING',
+                'AFFILIATE_SETTLEMENT_NOT_FOUND',
+                'AFFILIATE_SETTLEMENT_AMOUNT_MISMATCH',
+                'AFFILIATE_SETTLEMENT_RESOLVED',
+              }.contains(e.code)) ||
+          (!admin &&
+              ((e.status == 400 &&
+                      {
+                        'INVALID_REQUEST',
+                        'TOPUP_AMOUNT_INVALID',
+                      }.contains(e.code)) ||
+                  (e.status == 409 &&
+                      {
+                        'PACKAGE_UNAVAILABLE',
+                        'TOPUP_RULE_CHANGED',
+                      }.contains(e.code))));
       if (rejected) await prefs.remove('$prefix${intent['key']}');
       rethrow;
     }

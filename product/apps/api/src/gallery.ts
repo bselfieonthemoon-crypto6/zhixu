@@ -1,7 +1,7 @@
 import {resolveToolPrice} from './tool-pricing.js';
 import type {PriceRule} from '@zhixu/contracts';
 import {currentToolNames} from './tool-catalog.js';
-import {validateImage} from '@zhixu/providers-server';
+import {validateOutputImage} from '@zhixu/providers-server';
 import {release} from './jobs.js';
 import {outputLabelSql} from './output-label.js';
 import {reserveRestoreMetadata,hasRestoreMetadata,registerLegacyRestoreMetadata} from './legacy-restore.js';
@@ -29,15 +29,19 @@ export async function publishOutput(c:DB,job:any,item:any,result:{bytes:Uint8Arr
  const settings=quote.rows[0]?.settings;
  let mismatch=false;
  if(settings && item.kind==='image'){
-  const {width,height}=await validateImage(bytes,result.mime);
+  const {width,height}=await validateOutputImage(bytes,result.mime);
   // UHD 16:9 uses 3840x2160 (or its portrait rotation).
   const aspect=settings.aspectRatio==='auto'?(item.metadata?.resolvedMotherAspect??'auto'):settings.aspectRatio;
   const uhd=settings.resolution==='4K'&&['16:9','9:16'].includes(aspect);
   const minimum=uhd?3840:Number.parseInt(settings.resolution,10)*1024;
   const [w,h]=String(aspect).split(':').map(Number);
-  const ratio=settings.aspectRatio==='auto'&&job.tool_id==='swatch'?1:w/h;
+  const target=String(item.metadata?.expectedProviderCanvas??'').match(/^(\d{1,5})x(\d{1,5})$/);
+  const [expectedWidth,expectedHeight]=target?.slice(1).map(Number)??[];
+  const usesProviderCanvas=Boolean(expectedWidth&&expectedHeight);
+  const ratio=usesProviderCanvas?expectedWidth!/expectedHeight!:settings.aspectRatio==='auto'&&job.tool_id==='swatch'?1:w/h;
+  const undersized=usesProviderCanvas?width<expectedWidth!||height<expectedHeight!:Math.max(width,height)<minimum;
   mismatch=job.tool_id==='region'?(metadata as any)?.regionRenderUndersized===true:
-   Math.max(width,height)<minimum || (Number.isFinite(ratio)&&Math.abs(width/height/ratio-1)>.02);
+   undersized || (Number.isFinite(ratio)&&Math.abs(width/height/ratio-1)>.02);
   metadata={...(item.metadata??{}),...(metadata && typeof metadata==='object'?metadata:{}),imageSpec:{width,height,mismatch}};
   if(mismatch)await release(c,job,item,'图片尺寸未达到所选规格，释放本项预占');
  }
@@ -228,7 +232,7 @@ export function registerGalleryRoutes(route:any,user:any){
  });
  const galleryFile=(small:boolean)=>async(req:any,reply:any)=>{
   const owner=(await user(req)).subject_id,{itemId}=itemIdSchema.parse(req.params);
-  acquireDownload(owner,reply);
+  acquireDownload(owner,reply,!small);
   const r=(await pool.query(`SELECT ${small?"coalesce(g.preview,g.content) AS content,CASE WHEN g.preview IS NOT NULL THEN 'image/webp' ELSE i.output_mime END AS output_mime":'g.content,i.output_mime'},i.output_digest FROM generated_outputs g
    JOIN job_items i ON i.id=g.item_id WHERE g.user_id=$1 AND g.item_id=$2 AND i.state='settled' AND i.kind='image'`,[owner,itemId])).rows[0];
   if(!r)fail('NOT_FOUND',404);

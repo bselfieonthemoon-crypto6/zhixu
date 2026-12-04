@@ -32,7 +32,6 @@ class AdminOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final queues = has('billing.read');
-    final jobs = has('users.read');
 
     final metricsPanel = _ReadSection(
       api: api,
@@ -86,6 +85,13 @@ class AdminOverview extends StatelessWidget {
                       style: const TextStyle(color: _muted, fontSize: 12),
                     ),
                   ),
+                if (has('users.read') && data['recentJobs'] is Map) ...[
+                  const SizedBox(height: 16),
+                  _JobSummary(
+                    summary: Json.from(data['recentJobs']),
+                    navigate: navigate,
+                  ),
+                ],
               ],
             );
           },
@@ -136,58 +142,11 @@ class AdminOverview extends StatelessWidget {
         ),
       ),
     );
-    final jobsPanel = _Panel(
-      title: '近期任务分布',
-      child: _ReadSection(
-        api: api,
-        path: '/admin/jobs?limit=12',
-        version: version,
-        builder: (context, data) {
-          final jobs = data['items'] as List;
-          final counts = <String, int>{};
-          for (final job in jobs) {
-            final state = job['status']?.toString() ?? 'unknown';
-            counts.update(state, (n) => n + 1, ifAbsent: () => 1);
-          }
-          return _JobSummary(
-            counts: counts,
-            total: jobs.length,
-            onOpen: () => navigate('jobs', null),
-          );
-        },
-      ),
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         metricsPanel,
-        if (queues || jobs) const SizedBox(height: 20),
-        if (queues || jobs)
-          LayoutBuilder(
-            builder: (context, size) {
-              final cols = <Widget>[
-                if (queues) queuePanel,
-                if (jobs) jobsPanel,
-              ];
-              if (cols.length == 1) return cols.single;
-              if (size.maxWidth <
-                  740 * MediaQuery.textScalerOf(context).scale(1)) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [cols.first, const SizedBox(height: 16), cols.last],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: cols.first),
-                  const SizedBox(width: 16),
-                  Expanded(child: cols.last),
-                ],
-              );
-            },
-          ),
+        if (queues) ...[const SizedBox(height: 20), queuePanel],
       ],
     );
   }
@@ -375,82 +334,39 @@ class _QueueRow extends StatelessWidget {
 }
 
 class _JobSummary extends StatelessWidget {
-  const _JobSummary({
-    required this.counts,
-    required this.total,
-    required this.onOpen,
-  });
-  final Map<String, int> counts;
-  final int total;
-  final VoidCallback onOpen;
+  const _JobSummary({required this.summary, required this.navigate});
+  final Json summary;
+  final void Function(String, String?) navigate;
 
   @override
-  Widget build(BuildContext context) {
-    final ordered = counts.entries.toList()
-      ..sort((a, b) {
-        final rank = b.value.compareTo(a.value);
-        return rank == 0 ? a.key.compareTo(b.key) : rank;
-      });
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            total == 0 ? '尚无任务记录' : '最近提交的 $total 个任务',
-            style: const TextStyle(color: _muted, fontSize: 13),
-          ),
-          if (ordered.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            for (final entry in ordered)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 70 * MediaQuery.textScalerOf(context).scale(1),
-                      child: Text(
-                        statuses[entry.key] ??
-                            (entry.key == 'unknown' ? '未知' : entry.key),
-                        style: const TextStyle(fontSize: 13, color: _ink),
-                      ),
-                    ),
-                    Expanded(
-                      child: Semantics(
-                        label: '${entry.value} / $total',
-                        child: LinearProgressIndicator(
-                          value: entry.value / total,
-                          minHeight: 7,
-                          backgroundColor: const Color(0xFFEEF3F1),
-                          color: switch (entry.key) {
-                            'failed' || 'reconciliation_required' =>
-                              const Color(0xFFAC553C),
-                            'running' || 'queued' => const Color(0xFF6388A8),
-                            'cancelled' => const Color(0xFF899592),
-                            _ => _green,
-                          },
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '${entry.value}',
-                      style: const TextStyle(
-                        color: _ink,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
+  Widget build(BuildContext context) => _Panel(
+    title: '近 24 小时创建的任务',
+    child: Column(
+      children: [
+        for (final metric in const [
+          ('total', '全部任务', 'all'),
+          ('failed', '当前失败', 'failed'),
+          ('partial', '当前部分完成', 'partial'),
+        ])
+          StudioListRow(
+            child: ListTile(
+              title: Text(metric.$2),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(summary[metric.$1].toString()),
+                  const Icon(Icons.chevron_right, size: 18),
+                ],
               ),
-          ],
-          const SizedBox(height: 6),
-          TextButton(onPressed: onOpen, child: const Text('查看任务记录')),
-        ],
-      ),
-    );
-  }
+              onTap: () => navigate(
+                'jobs',
+                "range/${summary['from']}/${summary['to']}/${metric.$3}",
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 /// Reload each section independently so a reconciliation failure does not hide jobs.

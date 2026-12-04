@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {migrate,pool,tx} from '@zhixu/db';
 import {encrypt} from '@zhixu/providers-server';
 import {passwordHashAsync,id,audit,requireProductionMasterKey} from './security.js';
+import {adminPermission} from './admin-accounts.js';
 import {installCommercialCatalog} from './commercial-catalog.js';
 
 async function bootstrap(){
@@ -21,12 +22,11 @@ async function bootstrap(){
   if(!totp || totp!==seed.toUpperCase().replace(/=+$/,''))throw Error();
  }catch{throw Error('BOOTSTRAP_TOTP_SECRET must contain a valid Base32 authenticator secret');}
  await migrate();
- const permissions=['users.read','users.sessions.revoke','billing.read','billing.adjust','providers.manage','prices.publish','prompts.read','prompts.publish','admins.manage'];
  await tx(async c=>{
   const aid=id();
   const inserted=await c.query(`INSERT INTO admins(id,email,password_hash,mfa_cipher,permissions)
    VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO NOTHING RETURNING id`,
-   [aid,email,await passwordHashAsync(password),encrypt(totp,aid),JSON.stringify(permissions)]);
+   [aid,email,await passwordHashAsync(password),encrypt(totp,aid),JSON.stringify(adminPermission.options)]);
   await installCommercialCatalog(c);
   if(inserted.rowCount)await audit(c,aid,'admins.manage',aid,'operator-bootstrap','explicit local operator provisioning');
  });

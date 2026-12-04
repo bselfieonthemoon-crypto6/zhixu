@@ -122,7 +122,7 @@ extension _Settings on _AdminState {
         '平台配置',
         [
           if (has('providers.manage'))
-            ('任务执行限额', '配置全站与单用户并发、队列和每日预算。', Icons.tune, execution),
+            ('任务执行限额', '查看今日模型用量，设置并发、队列和预算。', Icons.tune, execution),
           if (has('admins.manage'))
             ('邮件设置', '维护验证与找回密码邮件使用的 SMTP 服务。', Icons.mail_outline, mail),
         ],
@@ -261,7 +261,9 @@ extension _Settings on _AdminState {
   }
 
   Future<void> execution() async {
-    final r = (await api.get('/admin/execution-settings'))['limits'] as Json;
+    final settings = await api.get('/admin/execution-settings');
+    final r = settings['limits'] as Json;
+    final usage = settings['usage'] as Json?;
     if (!mounted) return;
     const numeric = {
       'globalConcurrency': '全站并发任务',
@@ -290,6 +292,12 @@ extension _Settings on _AdminState {
         _reason,
       ],
       method: 'PATCH',
+      note: usage == null
+          ? null
+          : '今日模型调用　已用 ${usage['usedCalls']} 次，剩余 ${usage['remainingCalls']} 次\n'
+                '今日预估成本　已用 ¥${hundredths(usage['usedEstimatedFen'])}，剩余 ¥${hundredths(usage['remainingBudgetFen'])}\n'
+                '统计时间　${displayValue('updatedAt', usage['updatedAt'])}\n'
+                '额度重置　${displayValue('resetsAt', usage['resetsAt'])}',
       body: (v) => {
         'limits': {
           for (final k in numeric.keys) k: int.parse(v[k]!),

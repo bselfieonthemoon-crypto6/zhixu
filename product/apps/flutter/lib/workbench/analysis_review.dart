@@ -45,42 +45,75 @@ const productionEnums = {
   'length': {'short': '短款', 'regular': '常规长度', 'long': '长款'},
 };
 
+const _productionTextFields = {
+  'name': 'name',
+  'color': 'colors',
+  'material': 'material',
+  'craft': 'craft',
+};
+
+String? _productionField(String fact) =>
+    _productionTextFields[fact] ??
+    (productionEnums.containsKey(fact) ? fact : null);
+
+String? _productionValue(String fact, Object? value) =>
+    productionEnums[fact]?[value] ??
+    (_productionTextFields.containsKey(fact) && value is String
+        ? value.trim()
+        : null);
+
+void markProductionManualFields(WorkDraft work, Iterable<String> fields) {
+  final previous = work.params['_productionManualFields'];
+  work.params['_productionManualFields'] = {
+    if (previous is List) ...previous.whereType<String>(),
+    ...fields,
+  }.toList();
+}
+
+bool _productionDefaultOrBlank(WorkDraft work, String field, Json baseline) {
+  final current = work.params[field]?.toString().trim() ?? '';
+  final manual = work.params['_productionManualFields'];
+  if ((manual is List && manual.contains(field)) ||
+      (baseline.containsKey(field) &&
+          current != (baseline[field]?.toString().trim() ?? ''))) {
+    return false;
+  }
+  if (current.isEmpty) return true;
+  final defaultValue = work.fields
+      .where((entry) => entry['id'] == field)
+      .firstOrNull?['defaultValue'];
+  return defaultValue is num
+      ? num.tryParse(current) == defaultValue
+      : current == defaultValue?.toString();
+}
+
 void applyProductionFacts(
   WorkDraft work,
   Json facts,
   Json baseline,
-  Json easePresets,
-) {
-  bool untouched(String key) =>
-      baseline.containsKey(key) &&
-      work.params[key]?.toString() == baseline[key]?.toString();
-  for (final entry in const {
-    'name': 'name',
-    'colors': 'color',
-    'material': 'material',
-    'craft': 'craft',
-  }.entries) {
-    if ((work.params[entry.key] ?? '').toString().isEmpty &&
-        (baseline.isEmpty || untouched(entry.key)) &&
-        facts[entry.value] is String) {
-      work.params[entry.key] = facts[entry.value];
+  Json easePresets, {
+  Set<String> acceptedFields = const {},
+}) {
+  for (final entry in facts.entries) {
+    final field = _productionField(entry.key);
+    final value = _productionValue(entry.key, entry.value);
+    if (field == null ||
+        value == null ||
+        value.isEmpty ||
+        value == work.params[field] ||
+        !(acceptedFields.contains(field) ||
+            _productionDefaultOrBlank(work, field, baseline))) {
+      continue;
     }
-  }
-  for (final entry in productionEnums.entries) {
-    final translated = entry.value[facts[entry.key]];
-    if (translated == null || !untouched(entry.key)) continue;
-    work.params[entry.key] = translated;
-    if (entry.key == 'fit' &&
-        [
-          'bust',
-          'waist',
-          'hip',
-          'shoulder',
-        ].every((k) => untouched('${k}Ease'))) {
+    work.params[field] = value;
+    final profile = easePresets[value];
+    if (field == 'fit' && profile is Map) {
       for (final part in ['bust', 'waist', 'hip', 'shoulder']) {
-        work.params['${part}Ease'] = num.parse(
-          easePresets[translated][part].toString(),
-        );
+        final key = '${part}Ease';
+        final amount = num.tryParse(profile[part].toString());
+        if (amount != null && _productionDefaultOrBlank(work, key, baseline)) {
+          work.params[key] = amount;
+        }
       }
     }
   }
@@ -88,12 +121,69 @@ void applyProductionFacts(
   work.params['_productionAnalysisSource'] = work.source?.id;
 }
 
-class AnalysisReview extends StatelessWidget {
+class AnalysisReview extends StatefulWidget {
   final String tool;
   final Json data;
-  const AnalysisReview(this.tool, this.data, {super.key});
+  final WorkDraft? productionWork;
+  final Json productionBaseline;
+  final Set<String>? productionFields;
+  const AnalysisReview(
+    this.tool,
+    this.data, {
+    super.key,
+    this.productionWork,
+    this.productionBaseline = const {},
+    this.productionFields,
+  });
+
+  @override
+  State<AnalysisReview> createState() => _AnalysisReviewState();
+}
+
+class _AnalysisReviewState extends State<AnalysisReview> {
+  Widget productionField(String fact, Object? value, Widget input) {
+    final work = widget.productionWork;
+    final selected = widget.productionFields;
+    final field = _productionField(fact);
+    final suggestion = _productionValue(fact, value);
+    Widget? replacement;
+    if (work != null &&
+        selected != null &&
+        field != null &&
+        suggestion != null &&
+        suggestion.isNotEmpty &&
+        suggestion != work.params[field] &&
+        !_productionDefaultOrBlank(work, field, widget.productionBaseline)) {
+      final current = work.params[field]?.toString().trim() ?? '';
+      replacement = CheckboxListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text('用识别结果替换${_names[fact] ?? fact}'),
+        subtitle: Text('当前资料 · ${current.isEmpty ? '未填写' : current}'),
+        value: selected.contains(field),
+        onChanged: (accepted) => setState(() {
+          if (accepted == true) {
+            selected.add(field);
+          } else {
+            selected.remove(field);
+          }
+        }),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [input, if (replacement != null) replacement],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tool = widget.tool;
+    final data = widget.data;
     final sketch = tool == 'sketch';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -101,9 +191,10 @@ class AnalysisReview extends StatelessWidget {
       children: [
         for (final e in data.entries)
           if (tool == 'production' && productionEnums.containsKey(e.key))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: StudioSelect<String>.field(
+            productionField(
+              e.key,
+              e.value,
+              StudioSelect<String>.field(
                 decoration: InputDecoration(labelText: _names[e.key] ?? e.key),
                 initialValue: productionEnums[e.key]!.containsKey(e.value)
                     ? e.value
@@ -116,14 +207,15 @@ class AnalysisReview extends StatelessWidget {
                     ),
                 ],
                 onChanged: (v) {
-                  if (v != null) data[e.key] = v;
+                  if (v != null) setState(() => data[e.key] = v);
                 },
               ),
             )
           else if (tool == 'production' && e.value is String)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TextFormField(
+            productionField(
+              e.key,
+              e.value,
+              TextFormField(
                 initialValue: e.value,
                 maxLength: 1000,
                 maxLines: 3,
@@ -132,7 +224,7 @@ class AnalysisReview extends StatelessWidget {
                   labelText: _names[e.key] ?? e.key,
                   counterText: '',
                 ),
-                onChanged: (v) => data[e.key] = v.trim(),
+                onChanged: (v) => setState(() => data[e.key] = v.trim()),
               ),
             )
           else if (sketch && e.value is Map) ...[

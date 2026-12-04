@@ -271,7 +271,12 @@ class _TasksState extends State<TasksPage> {
               _taskTitle(row, drafts[row['workInstanceId']]?['title']),
             ),
             subtitle: Text(
-              '${taskStates[row['status']] ?? row['status']} · ${(row['items'] as List? ?? []).length} 项 · ${_date(row['createdAt'])}',
+              [
+                taskStates[row['status']] ?? row['status'],
+                queueWaitLabel(row) ??
+                    '${(row['items'] as List? ?? []).length} 项',
+                _date(row['createdAt']),
+              ].join(' · '),
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => open(row),
@@ -415,8 +420,12 @@ class _TaskDetailState extends State<TaskDetailPage> {
             .firstOrNull ??
         {};
     final names = {for (final f in cfg['fields'] ?? []) f['id']: f['label']};
+    final modes = {
+      if (job['toolId'] == 'single-design')
+        for (final m in cfg['modes'] ?? []) m['id']: m['label'],
+    };
     final display = <String, dynamic>{
-      '模式': r['mode'],
+      '模式': modes[r['mode']] ?? r['mode'],
       for (final e in (r['parameters'] as Map).entries)
         (names[e.key] ?? e.key).toString(): e.value,
       if ((r['regions'] as List).isNotEmpty) '框选要求': r['regions'],
@@ -814,10 +823,16 @@ class _TaskDetailState extends State<TaskDetailPage> {
                       TaskCancelButton(job, onPressed: busy ? null : cancel),
                     ],
                   ),
-                  if (queue is Map && queue['ahead'] is num)
+                  if (queueWaitLabel(job) case final wait?)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text('前方有 ${queue['ahead']} 个任务'),
+                      child: Text(wait),
+                    ),
+                  if (job['status'] == 'queued' &&
+                      queue is Map && queue['ahead'] is num && queue['ahead'] > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('前方约有 ${queue['ahead']} 个任务'),
                     ),
                   if (jobError != null)
                     Padding(
@@ -1061,6 +1076,7 @@ String? _itemErrorMessage(_Row item) {
     'PROVIDER_ASYNC_CANCELLED' => '本张图片的生成已取消',
     'PROVIDER_ASYNC_DEADLINE' => '本张图片超过了交付时限',
     'PROVIDER_ASYNC_FAILED' => '生成服务未能完成这张图片',
+    'PROVIDER_EGRESS_DENIED' => '当前环境无法连接生成服务，请稍后重试',
     'PROVIDER_TIMEOUT' => upload ? '服务商接收参考图超时' : '连接生成服务超时',
     'PROVIDER_HTTP_ERROR' => upload ? '参考图传到生成服务时失败' : '生成服务请求失败',
     'PROVIDER_UNCERTAIN' when upload => '传输参考图时连接中断',

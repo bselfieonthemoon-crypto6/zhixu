@@ -43,14 +43,18 @@ export async function whiteProductHero(spec:TaskSpec,source:WorkflowImage):Promi
  const left=Math.floor((width-obj.info.width)/2),top=Math.floor((height-obj.info.height)/2);
  const layers:OverlayOptions[]=[];
  if(options.includes('自然阴影')){
-  const shadowAlpha=await sharp(obj.data).extractChannel('alpha').linear(.18).raw().toBuffer();
-  const rgba=Buffer.alloc(shadowAlpha.length*4);
-  for(let i=0;i<shadowAlpha.length;i++)rgba[i*4+3]=shadowAlpha[i]!;
-  const shift=Math.min(height-top-obj.info.height,Math.round(height*.009));
-  const shadow=await sharp(rgba,{raw:{width:obj.info.width,height:obj.info.height,channels:4}})
-    .extend({top:top+shift,bottom:height-top-shift-obj.info.height,left,right:width-left-obj.info.width,background:'#00000000'})
-    .blur(Math.max(.3,Math.round(width*.006))).png().toBuffer();
-  layers.push({input:shadow});
+  const {width:subjectWidth,height:subjectHeight}=obj.info;
+  const alpha=await sharp(obj.data).extractChannel('alpha').raw().toBuffer();
+  const mask=Buffer.alloc(width*height);
+  const shift=Math.min(height-top-subjectHeight,Math.round(height*.012));
+  for(let row=0;row<subjectHeight;row++){
+   alpha.copy(mask,(top+shift+row)*width+left,row*subjectWidth,(row+1)*subjectWidth);
+  }
+  // Blur on the finished canvas so the shadow can fade past the product bounds.
+  const softened=await sharp(mask,{raw:{width,height,channels:1}}).blur(Math.max(.3,Math.min(width,height)*.013)).greyscale().raw().toBuffer();
+  const shadow=Buffer.alloc(width*height*4);
+  for(let i=0;i<softened.length;i++)shadow[i*4+3]=Math.round(softened[i]!*.085);
+  layers.push({input:shadow,raw:{width,height,channels:4}});
  }
  layers.push({input:obj.data,left,top});
  const bytes=await sharp({create:{width,height,channels:3,background:'#ffffff'}}).composite(layers).png().toBuffer();

@@ -8,7 +8,7 @@ import 'sketch_library.dart';
 
 const _presets = {
   '变真实服装': '依照线稿制作真实成衣，保持廓形比例、衣片和缝线结构，用柔和光线表现面料质感与立体剪裁。',
-  '面料填充服装': '按面料参考还原颜色、纹理、光泽与垂感，沿线稿的衣片裁切并缝合，保留原版型。',
+  '面料填充服装': WorkDraft.sketchFabricPrompt,
   '还原细节': '逐项还原领型、袖口、门襟、腰线、口袋和下摆，让线稿中的结构细节在成衣上清晰可辨。',
   '女模着装': '让成年女模特穿着线稿所示服装，以自然自信的姿态拍摄柔光全身时装照。',
   '男模着装': '让成年男模特穿着线稿所示服装，以挺拔自然的站姿拍摄柔光全身时装照。',
@@ -40,6 +40,14 @@ void reconcileSketchReference(WorkDraft w, String role) {
 void reconcileSketchPresentation(WorkDraft w) {
   if (w.params['presentation'] != '模特上身 · 正面' &&
       _modelPresets.contains(w.params['_garmentPreset'])) {
+    _setPreset(w, null);
+  }
+}
+
+void reconcileSketchReferenceRemoval(WorkDraft w, String role) {
+  if (role == 'reference' &&
+      w.files[role]?.isNotEmpty != true &&
+      w.params['_garmentPreset'] == '面料填充服装') {
     _setPreset(w, null);
   }
 }
@@ -110,7 +118,9 @@ class _SketchGarmentControlsState extends State<SketchGarmentControls> {
                 label: Text(preset),
                 selected: w.params['_garmentPreset'] == preset,
                 onSelected:
-                    widget.busy || model && _modelPresets.contains(preset)
+                    widget.busy ||
+                        model && _modelPresets.contains(preset) ||
+                        preset == '面料填充服装' && w.files['reference']?.isNotEmpty != true
                     ? null
                     : (on) {
                         _setPreset(w, on ? preset : null);
@@ -162,6 +172,21 @@ class _SketchGarmentControlsState extends State<SketchGarmentControls> {
   }
 }
 
+Json? sketchGarmentPreviewJob(WorkDraft work, List<Json> jobs) {
+  final source = work.source;
+  if (source == null) return null;
+  return jobs
+      .where(
+        (job) =>
+            job['spec']?['operation'] == 'generate' &&
+            records(job['spec']?['inputs']).any(
+              (input) =>
+                  input['role'] == 'sketch' && input['inputId'] == source.id,
+            ),
+      )
+      .firstOrNull;
+}
+
 class SketchGarmentPreview extends StatefulWidget {
   const SketchGarmentPreview({
     super.key,
@@ -185,17 +210,7 @@ class _SketchGarmentPreviewState extends State<SketchGarmentPreview> {
   @override
   Widget build(BuildContext context) {
     final source = widget.work.source;
-    final job = widget.jobs
-        .where(
-          (job) =>
-              job['spec']?['operation'] == 'generate' &&
-              source != null &&
-              records(job['spec']?['inputs']).any(
-                (input) =>
-                    input['role'] == 'sketch' && input['inputId'] == source.id,
-              ),
-        )
-        .firstOrNull;
+    final job = sketchGarmentPreviewJob(widget.work, widget.jobs);
     final results = records(job?['items']).where(hasResultImage).toList();
     final current = selected == 'source'
         ? null

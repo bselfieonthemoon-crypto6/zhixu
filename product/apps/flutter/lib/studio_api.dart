@@ -9,6 +9,7 @@ import 'generated_image_store_native.dart'
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'image_input.dart' show studioOutputByteLimit;
 import 'transport_native.dart'
     if (dart.library.js_interop) 'transport_browser.dart';
 
@@ -61,6 +62,13 @@ class StudioApi {
   VoidCallback? onExpired;
   Future<bool> Function()? onLoginRequired;
   bool get signedIn => _access.isNotEmpty;
+  String? get workspaceScope {
+    final owner = _cache?.owner;
+    return owner == null
+        ? null
+        : sha256.convert(utf8.encode('$base|$owner')).toString();
+  }
+
   bool _publicAuth(String path, Object? body) {
     final route = path.split('?').first;
     if (route == '/auth/phone-code') {
@@ -379,6 +387,7 @@ class StudioApi {
       request('DELETE', path, body: body);
   Future<Uint8List> bytes(String path, {int? maxBytes}) async {
     final file = _galleryFile.firstMatch(path), cache = _cache;
+    if (file != null) maxBytes ??= studioOutputByteLimit;
     if (file == null || cache == null || !signedIn)
       return _download(path, maxBytes);
     try {

@@ -10,10 +10,12 @@ void routeResultInput(WorkDraft draft, String role, WorkImage image) {
   final current = draft.files[role] ?? const <WorkImage>[];
   bool same(WorkImage other) =>
       other.id == image.id ||
-      image.file.galleryId != null &&
-          image.file.galleryId == other.file.galleryId;
+      image.galleryId != null && image.galleryId == other.galleryId;
   if (draft.isModelFitting && draft.params.containsKey('modelMode') && role == 'model') draft.params['modelMode'] = '使用模特照片';
   if (draft.toolId == 'scene-swap' && role == 'background') draft.params['scene'] = '自定义';
+  if (draft.toolId == 'single-design' && role == 'sketch') {
+    draft.selectSingleDesignSource('sketch');
+  }
   final multi = slot['multiple'] == true || (slot['max'] as int? ?? 1) > 1;
   if (multi && current.any(same)) return;
   if (role == 'elementReferenceImage' &&
@@ -50,8 +52,15 @@ void routeResultInput(WorkDraft draft, String role, WorkImage image) {
     draft.params['modelMode'] = '参考人物';
   } else if (draft.toolId == 'look' && role == 'sceneImage') {
     draft.params['sceneMode'] = '参考场景';
+  } else if (draft.toolId == 'pose-variants' && role == 'poseReference') {
+    draft.params['_poseRequestSource'] = 'reference';
+    draft.params.remove('_preferLibraryPoses');
+  } else if (draft.toolId == 'pattern-transfer' && role == 'styleReference') {
+    draft.params['style'] = '跟随风格参考图';
+    draft.params['_styleSourceChosen'] = true;
   }
   if (replaces && role == draft.primaryRole) {
+    if (draft.toolId == 'single-design') draft.clearSingleSketchLayers();
     if (current.isNotEmpty &&
         ['region', 'local-redesign'].contains(draft.toolId))
       draft.files.remove('mask');

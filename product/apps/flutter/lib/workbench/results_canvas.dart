@@ -25,6 +25,39 @@ bool hasResultImage(Json item) =>
     item['output'] != null &&
     ['settled', 'acknowledged'].contains(item['status']);
 
+Map<String, String> _comparisonSettings(Json job, Json item, WorkDraft work) {
+  final spec = job['spec'];
+  final params = spec is Map ? spec['parameters'] : null;
+  final metadata = item['metadata'];
+  final output = spec is Map ? spec['outputSettings'] : null;
+  final modes = records(work.tool['modes']);
+  final modeId = spec is Map ? spec['mode'] : null;
+  final mode = modes.where((mode) => mode['id'] == modeId).firstOrNull;
+  final settings = {
+    '模式': mode?['label'],
+    '视角': metadata is Map ? metadata['view'] : null,
+    '姿势': params is Map ? params['poseLibraryLabel'] ?? params['pose'] : null,
+    '背景': params is Map ? params['background'] : null,
+    '配色': params is Map
+        ? params['colorStrategy'] ?? params['paletteDirection']
+        : null,
+    '面料': params is Map ? params['materialSource'] : null,
+    '修改要求': params is Map
+        ? ['creativePrompt', 'inputText', 'instruction']
+              .map((key) => params[key])
+              .whereType<String>()
+              .firstWhere((value) => value.trim().isNotEmpty, orElse: () => '')
+        : null,
+    '画质': output is Map ? output['resolution'] : null,
+    '比例': output is Map ? output['aspectRatio'] : null,
+  };
+  return {
+    for (final value in settings.entries)
+      if (value.value case final String text when text.trim().isNotEmpty)
+        value.key: text == 'auto' && value.key == '比例' ? '自适应' : text.trim(),
+  };
+}
+
 class WorkbenchResults extends StatefulWidget {
   final StudioApi api;
   final WorkDraft work;
@@ -109,6 +142,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
   }
 
   final selected = <String, Json>{};
+  bool choosing = false;
   @override
   void didUpdateWidget(WorkbenchResults oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -122,6 +156,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
         .map((i) => i['id'])
         .toSet();
     selected.removeWhere((id, _) => !available.contains(id));
+    if (available.length < 2 && selected.isEmpty) choosing = false;
   }
 
   FrameSettings get frame => whiteFrameFor(widget.work);
@@ -195,9 +230,10 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
                   job['spec']?['toolId'] == 'angle-display' &&
                       item['metadata']?['observed'] != null))
                 Text(
-                  item['metadata']?['observed'] == true
-                      ? '视角依据 · 实图参考'
-                      : '视角依据 · AI 推测',
+                  item['metadata']?['referenceEvidence']?.toString() ??
+                      (item['metadata']?['observed'] == true
+                          ? '视角依据 · 实图参考'
+                          : '视角依据 · AI 推测'),
                 ),
               if (plan is Map && widget.work.toolId == 'swatch')
                 Text(swatchRecipe(item, job, widget.work).join(' · ')),
@@ -249,7 +285,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
     if (op == null || !mounted) return;
     if (op == 'recommended' && next != null)
       return widget.useRecommended(job, item, next.destination);
-    if (op == 'compare') return toggle(item);
+    if (op == 'compare') return toggle(job, item);
     if (op == 'continue') return widget.continueWith(job, item);
     if (op == 'detail') return widget.detail(job, item);
     if (op == 'original') return widget.open(job, item);
@@ -288,7 +324,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
     }
   }
 
-  void toggle(Json item) {
+  void toggle(Json job, Json item) {
     if (!selected.containsKey(item['id']) && selected.length >= 4) {
       ScaffoldMessenger.of(
         context,
@@ -296,7 +332,13 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
       return;
     }
     setState(() {
-      if (selected.remove(item['id']) == null) selected[item['id']] = row(item);
+      choosing = true;
+      if (selected.remove(item['id']) == null) {
+        selected[item['id']] = {
+          ...row(item),
+          'comparisonSettings': _comparisonSettings(job, item, widget.work),
+        };
+      }
     });
   }
 
@@ -369,9 +411,9 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
                     aspectRatio: StudioStyle.thumbnailAspect,
                     child: ready
                         ? InkWell(
-                            onLongPress: () => toggle(item),
-                            onTap: selected.isNotEmpty
-                                ? () => toggle(item)
+                            onLongPress: () => toggle(job, item),
+                            onTap: choosing
+                                ? () => toggle(job, item)
                                 : () => widget.run(
                                     () => widget.detail(job, item),
                                   ),
@@ -486,7 +528,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
           if ((!ready &&
                   !failedImage &&
                   (analysis || retry || state != null)) ||
-              (ready && selected.isNotEmpty))
+              (ready && choosing))
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Column(
@@ -502,13 +544,13 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
                                 .toString()
                           : state.toString(),
                     ),
-                  if (ready && selected.isNotEmpty)
+                  if (ready && choosing)
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: const Text('加入并排比较'),
                       value: selected.containsKey(item['id']),
-                      onChanged: (_) => toggle(item),
+                      onChanged: (_) => toggle(job, item),
                     ),
                   if (!ready && retry)
                     WorkbenchActions(
@@ -558,13 +600,14 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
             child: Text(
               [
                 taskStates[j['status']] ?? j['status'],
+                if (queueWaitLabel(j) case final wait?) wait,
                 if (!promptResult && images.isNotEmpty) '${images.length} 张结果',
                 if (!promptResult && removed > 0) '$removed 张已移除',
               ].join(' · '),
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
-          if (!terminal && images.isNotEmpty && widget.onTaskDetails != null)
+          if (!terminal && widget.onTaskDetails != null)
             IconButton(
               tooltip: '任务详情',
               icon: const Icon(Icons.info_outline),
@@ -809,7 +852,7 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
             ),
           )
         else ...[
-          if (selected.isNotEmpty)
+          if (choosing)
             WorkbenchActions(
               children: [
                 action(
@@ -823,10 +866,27 @@ class WorkbenchResultsState extends State<WorkbenchResults> {
                         ),
                 ),
                 TextButton(
-                  onPressed: () => setState(selected.clear),
-                  child: const Text('清空选择'),
+                  onPressed: () => setState(() {
+                    selected.clear();
+                    choosing = false;
+                  }),
+                  child: const Text('退出比较'),
                 ),
               ],
+            )
+          else if (widget.jobs
+                  .expand((job) => records(job['items']))
+                  .where(hasResultImage)
+                  .take(2)
+                  .length ==
+              2)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => choosing = true),
+                icon: const Icon(Icons.compare_outlined),
+                label: const Text('选择图片比较'),
+              ),
             ),
           LayoutBuilder(
             builder: (context, constraints) {

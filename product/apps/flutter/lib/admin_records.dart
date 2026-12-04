@@ -163,7 +163,8 @@ const _directories = {
     _Field('代理码', 'code'),
     _Field('客户数', 'customerCount'),
     _Field('返佣比例', 'effectiveRateBps'),
-    _Field('佣金余额', 'balanceFen'),
+    _Field('可结算佣金', 'availablePayoutFen'),
+    _Field('待打款', 'reservedPayoutFen'),
     _Field('待核对订单', 'pendingOrderCount'),
   ], search: '搜索代理码、姓名、邮箱或用户 ID'),
   'jobs': _Register(
@@ -261,6 +262,9 @@ const _events = {
   'create': '创建版本',
   'publish': '发布版本',
   'affiliate-payout': '佣金打款',
+  'affiliate-settlement-created': '创建佣金结算单',
+  'affiliate-settlement-paid': '确认佣金已打款',
+  'affiliate-settlement-cancelled': '取消佣金结算单',
   'admin-invite': '邀请管理员',
   'admin-reinvite': '重新邀请管理员',
   'admin-activate': '激活管理员',
@@ -445,6 +449,8 @@ class AdminRecords extends StatefulWidget {
     required this.onTap,
     this.canSelect,
     this.initialStatus,
+    this.window,
+    this.onWindowChanged,
   });
   final StudioApi api;
   final String path;
@@ -452,6 +458,8 @@ class AdminRecords extends StatefulWidget {
   final ValueChanged<Json>? onTap;
   final bool Function(Json)? canSelect;
   final String? initialStatus;
+  final DateTimeRange? window;
+  final ValueChanged<String?>? onWindowChanged;
   @override
   State<AdminRecords> createState() => _AdminRecordsState();
 }
@@ -468,7 +476,11 @@ class _AdminRecordsState extends State<AdminRecords> {
   int _days = 0;
 
   _Register get _spec => _directories[widget.path]!;
-  bool get _filtered => _query.isNotEmpty || _status.isNotEmpty || _days > 0;
+  bool get _filtered =>
+      _query.isNotEmpty ||
+      _status.isNotEmpty ||
+      _days > 0 ||
+      widget.window != null;
   String get _initialStatus =>
       _spec.states.contains(widget.initialStatus) ? widget.initialStatus! : '';
 
@@ -484,8 +496,11 @@ class _AdminRecordsState extends State<AdminRecords> {
     super.didUpdateWidget(old);
     if (old.path != widget.path ||
         old.api != widget.api ||
-        old.initialStatus != widget.initialStatus) {
+        old.window != widget.window) {
       _reset(initial: true);
+    } else if (old.initialStatus != widget.initialStatus) {
+      _status = _initialStatus;
+      _firstPage();
     } else if (old.version != widget.version) {
       _load();
     }
@@ -499,6 +514,10 @@ class _AdminRecordsState extends State<AdminRecords> {
   }
 
   void _reset({bool initial = false}) {
+    if (!initial && widget.window != null && widget.onWindowChanged != null) {
+      widget.onWindowChanged!(null);
+      return;
+    }
     _debounce?.cancel();
     _input.clear();
     _query = '';
@@ -540,6 +559,10 @@ class _AdminRecordsState extends State<AdminRecords> {
           'limit': '20',
           if (_query.isNotEmpty) 'search': _searchTerm,
           if (_status.isNotEmpty) 'status': _status,
+          if (widget.window case final range?) ...{
+            'from': range.start.toUtc().toIso8601String(),
+            'to': range.end.toUtc().toIso8601String(),
+          },
           if (_days > 0) ...{
             'from': DateTime(
               now.year,
@@ -630,12 +653,21 @@ class _AdminRecordsState extends State<AdminRecords> {
                 onSubmitted: (_) => _submitSearch(),
               ),
             ),
+          if (widget.window case final range?)
+            Text(
+              "创建时间　${displayValue('createdAt', range.start.toIso8601String())} 至 ${displayValue('createdAt', range.end.toIso8601String())}",
+              style: const TextStyle(fontSize: 13, color: _muted),
+            ),
           if (_spec.states.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: '筛选状态',
               onSelected: (v) {
-                _status = v;
-                _firstPage();
+                if (widget.window != null && widget.onWindowChanged != null) {
+                  widget.onWindowChanged!(v);
+                } else {
+                  _status = v;
+                  _firstPage();
+                }
               },
               itemBuilder: (_) => [
                 for (final value in ['', ..._spec.states])

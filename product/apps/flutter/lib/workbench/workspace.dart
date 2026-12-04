@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:crypto/crypto.dart';
 import '../studio_api.dart';
 import 'draft.dart';
 
@@ -88,8 +89,9 @@ class WorkspaceSnapshot {
     List<WorkDraft> pages,
     int current,
     Map<String, List<Json>> jobs,
-    Map<String, PendingSubmission> pending,
-  ) {
+    Map<String, PendingSubmission> pending, {
+    int? jobLimit,
+  }) {
     final images = <String, WorkImage>{};
     String remember(WorkImage image) {
       images[image.id] = image;
@@ -134,9 +136,12 @@ class WorkspaceSnapshot {
             if (w.swatch != null) 'swatch': remember(w.swatch!),
             if (w.original != null) 'original': remember(w.original!),
             'jobs': [
-              for (final j in jobs[w.id] ?? <Json>[])
+              for (final j in (jobs[w.id] ?? <Json>[]).take(
+                jobLimit ?? (jobs[w.id]?.length ?? 0),
+              ))
                 {
                   'id': j['id'],
+                  if (j['quoteId'] != null) 'quoteId': j['quoteId'],
                   if (j['viewedStatus'] != null)
                     'viewedStatus': j['viewedStatus'],
                   if (j['spec'] != null) 'spec': j['spec'],
@@ -184,18 +189,24 @@ class WorkspaceSnapshot {
     };
     return WorkspaceSnapshot(workspace, images);
   }
-  Future<void> uploadNewInputs(StudioApi api, Set<String> known) async {
+  Future<void> uploadNewInputs(
+    StudioApi api,
+    Set<String> known, {
+    Future<Uint8List?> Function(String)? readDeviceImage,
+    bool Function()? isCurrent,
+  }) async {
     for (final i in images.values) {
-      if (!i.loaded ||
-          i.assetKey != null ||
-          i.galleryId != null ||
-          known.contains(i.digest))
+      if (isCurrent?.call() == false) return;
+      if (i.assetKey != null || i.galleryId != null || known.contains(i.digest))
         continue;
-      await api.putBytes(
-        '/workspace/files/${i.digest}',
-        i.file.bytes,
-        mime: i.mime,
-      );
+      final bytes = i.loaded
+          ? i.file.bytes
+          : await readDeviceImage?.call(i.digest);
+      if (bytes == null) continue;
+      if (!i.loaded && sha256.convert(bytes).toString() != i.digest)
+        throw const FormatException('本机暂存的原图不完整，请重新选择');
+      if (isCurrent?.call() == false) return;
+      await api.putBytes('/workspace/files/${i.digest}', bytes, mime: i.mime);
       known.add(i.digest);
     }
   }
@@ -223,8 +234,9 @@ class RestoredWorkspace {
     Json draft,
     WorkCatalog catalog,
     StudioApi api,
-    Set<String> known,
-  ) {
+    Set<String> known, {
+    Future<Uint8List?> Function(String)? readDeviceImage,
+  }) {
     if (draft['version'] != 1) throw const FormatException('工作页版本不兼容');
     final state = RestoredWorkspace(), images = <String, WorkImage>{};
     for (final d in records(draft['images'])) {
@@ -249,6 +261,15 @@ class RestoredWorkspace {
         digest: asset == null && gallery == null ? digest : null,
         load: () async {
           if (asset != null) return WorkImage.sample(asset, name, id: id);
+          if (gallery == null && readDeviceImage != null) {
+            try {
+              final local = await readDeviceImage(digest!);
+              if (local != null && sha256.convert(local).toString() == digest)
+                return await WorkImage.read(PickedFileData(name, local, mime), id: id);
+            } catch (_) {
+              // An unavailable device cache can still recover from the server.
+            }
+          }
           final Uint8List bytes;
           try {
             bytes = await api.bytes(
@@ -257,8 +278,7 @@ class RestoredWorkspace {
                   : '/gallery/$gallery/content',
             );
           } on ApiFailure catch (e) {
-            if (gallery != null && (e.status == 404 || e.status == 410))
-              return null;
+            if (e.status == 404 || e.status == 410) return null;
             rethrow;
           }
           final image = await WorkImage.read(
@@ -309,6 +329,11 @@ class RestoredWorkspace {
       for (final e in (d['files'] as Json).entries) {
         w.files[e.key] = [for (final id in e.value) local(id)!];
       }
+      if (w.toolId == 'pattern-transfer' &&
+          w.params['_styleSourceChosen'] != true &&
+          w.files['styleReference']?.isNotEmpty == true) {
+        w.params['style'] = '跟随风格参考图';
+      }
       if (w.usesSketchGarment &&
           d['parameters']['_unifiedSketch'] != true &&
           (w.files['model'] ?? []).isNotEmpty) {
@@ -337,6 +362,7 @@ class RestoredWorkspace {
         for (final j in records(d['jobs']))
           {
             'id': j['id'],
+            if (j['quoteId'] != null) 'quoteId': j['quoteId'],
             'spec': j['spec'],
             'origin': j['origin'],
             'overrideToken': j['overrideToken'],

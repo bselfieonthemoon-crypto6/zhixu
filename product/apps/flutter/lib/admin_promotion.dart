@@ -1,6 +1,117 @@
 part of 'admin.dart';
 
 extension _Promotion on _AdminState {
+  Future<void> prepareSettlement(Json agent) => formAction(
+    '创建结算单',
+    '/affiliates/${agent['id']}/settlements',
+    [const InputSpec('amount', '结算金额（元）', numeric: true), _reason],
+    financial: true,
+    body: (values) => {
+      'amountFen': toUnits(values['amount']!),
+      'reason': values['reason'],
+    },
+    note:
+        '代理 ${agent['code']} · 可结算 ¥${hundredths(agent['availablePayoutFen'])}。'
+        '建单后预留这笔佣金，请由建单人完成线下转账。',
+  );
+
+  Future<void> viewSettlements(Json agent) async {
+    final path = '/affiliates/${agent['id']}/settlements';
+    final selected = await showDialog<Json>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('结算单'),
+        content: SizedBox(
+          width: 530,
+          child: SingleChildScrollView(
+            child: ApiRecords(
+              api: api,
+              path: '/admin$path',
+              title: '结算单',
+              rowSummary: settlementSummary,
+              onTap: (row) => Navigator.pop(dialog, row),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    final details = settlementDetails(selected);
+    if (!has('billing.adjust') || selected['status'] != 'pending') {
+      await recordDialog(context, '结算单详情', details);
+      return;
+    }
+    final balance = BigInt.tryParse(selected['currentBalanceFen'].toString());
+    final amount = BigInt.parse(selected['amountFen'].toString());
+    final decision = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('待打款结算单'),
+        content: SizedBox(
+          width: 510,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                RecordDetails(details),
+                if (balance != null && balance < amount)
+                  const Text('佣金余额已低于结算金额。尚未转账请取消后重新建单，已转账请按银行流水确认。')
+                else
+                  const Text('转账前请核对收款人。已完成转账的结算单，请按银行流水确认。'),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('关闭'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, 'cancelled'),
+            child: const Text('取消结算单'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, 'paid'),
+            child: const Text('确认已打款'),
+          ),
+        ],
+      ),
+    );
+    if (decision == null || !mounted) return;
+    final paid = decision == 'paid';
+    await formAction(
+      paid ? '确认已打款' : '取消结算单',
+      '$path/${selected['id']}/resolve',
+      [
+        if (paid) ...[
+          const InputSpec('amount', '实际转账金额（元）', numeric: true),
+          const InputSpec('reference', '实际打款流水号', minLength: 4),
+        ],
+        _reason,
+      ],
+      financial: true,
+      body: (values) => {
+        'decision': decision,
+        if (paid) ...{
+          'amountFen': toUnits(values['amount']!),
+          'reference': values['reference'],
+        },
+        'reason': values['reason'],
+      },
+      note: paid
+          ? '请输入结算金额 ¥${hundredths(selected['amountFen'])} 对应的转账流水。'
+          : '请确认尚未转账或银行已确认转账失败。取消后释放预留金额。',
+    );
+  }
+
   List<Widget> promotionPages(List<Widget> tools) => [
     Wrap(
       spacing: 8,
@@ -356,7 +467,9 @@ class _PromotionOverviewState extends State<_PromotionOverview> {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('待结佣金　¥${hundredths(data['outstandingFen'])}'),
+                    Text('可结算佣金　¥${hundredths(data['outstandingFen'])}'),
+                    if (data['reservedPayoutFen'] != null)
+                      Text('待打款　¥${hundredths(data['reservedPayoutFen'])}'),
                     Text('累计已打款　¥${hundredths(data['paidOutFen'])}'),
                     Text('默认佣金比例　${hundredths(data['defaultRateBps'])}%'),
                     if (widget.editRate != null)

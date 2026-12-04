@@ -1,12 +1,15 @@
+import 'dart:typed_data';
 import 'record_pager.dart';
 import 'management_widgets.dart';
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 import 'studio_api.dart';
+import 'image_input.dart' show studioInputByteLimit;
 import 'studio_theme.dart';
 import 'studio_thumbnail.dart';
+import 'workbench/image_editor_surface.dart' show showImageEditor;
 
-const _fileLimit = 12 * 1024 * 1024;
+const _fileLimit = studioInputByteLimit;
 const _kinds = ['生成记录', '款式', '素材库'];
 typedef _Row = Map<String, dynamic>;
 
@@ -71,6 +74,19 @@ class _Asset {
   bool get fits =>
       ['image/png', 'image/jpeg', 'image/webp'].contains(mime) &&
       (length == null || length! > 0 && length! <= _fileLimit);
+
+  Future<Uint8List> original(StudioApi api) async {
+    if (!api.signedIn) throw const ApiFailure(401, 'SIGN_IN', '请重新登录后选图');
+    if (!fits) throw const FormatException('仅支持 12 MiB 以内的 PNG、JPG 或 WebP 图片');
+    final bytes = await api.bytes('$path/content', maxBytes: _fileLimit);
+    if (bytes.isEmpty ||
+        bytes.length > _fileLimit ||
+        (length != null && length != bytes.length) ||
+        (digest != null && sha256.convert(bytes).toString() != digest)) {
+      throw const FormatException('读取的图片与服务器记录不一致，请重试');
+    }
+    return bytes;
+  }
 }
 
 class _Picker extends StatefulWidget {
@@ -175,22 +191,8 @@ class _PickerState extends State<_Picker> {
     try {
       final files = <PickedFileData>[];
       for (final asset in selection.values) {
-        if (!widget.api.signedIn)
-          throw const ApiFailure(401, 'SIGN_IN', '请重新登录后选图');
-        if (!asset.fits)
-          throw const FormatException('仅支持 12 MiB 以内的 PNG、JPG 或 WebP 图片');
-        final bytes = await widget.api.bytes(
-          '${asset.path}/content',
-          maxBytes: _fileLimit,
-        );
+        final bytes = await asset.original(widget.api);
         if (!mounted) return;
-        if (bytes.isEmpty ||
-            bytes.length > _fileLimit ||
-            (asset.length != null && asset.length != bytes.length) ||
-            (asset.digest != null &&
-                sha256.convert(bytes).toString() != asset.digest)) {
-          throw const FormatException('读取的图片与服务器记录不一致，请重试');
-        }
         files.add(
           PickedFileData(
             asset.name,
@@ -303,20 +305,53 @@ class _PickerState extends State<_Picker> {
                                 ),
                               );
                             final asset = _Asset.fromRow(row, board?['id']);
+                            final canSelect = asset.fits && !saving;
                             return StudioListRow(
                               key: ValueKey(asset.path),
-                              child: CheckboxListTile(
-                                value: selection.containsKey(asset.selectionId),
+                              child: ListTile(
+                                leading: Semantics(
+                                  button: true,
+                                  child: Tooltip(
+                                    message: '预览「${asset.name}」',
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: saving
+                                          ? null
+                                          : () => showImageEditor<void>(
+                                              context: context,
+                                              builder: (_) => _AssetPreview(
+                                                api: widget.api,
+                                                asset: asset,
+                                              ),
+                                            ),
+                                      child: SizedBox.square(
+                                        dimension: 44,
+                                        child: Center(
+                                          child: _AssetThumbnail(
+                                            widget.api,
+                                            asset.path,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                                 title: Text(asset.name),
-                                secondary: _Preview(widget.api, asset.path),
                                 subtitle: asset.fits
                                     ? (row['styleName'] == null
                                           ? null
                                           : Text(row['styleName']))
                                     : const Text('图片大小或格式不符合要求'),
-                                onChanged: asset.fits && !saving
-                                    ? (v) => toggle(asset)
-                                    : null,
+                                onTap: canSelect ? () => toggle(asset) : null,
+                                trailing: Checkbox(
+                                  semanticLabel: '选择「${asset.name}」',
+                                  value: selection.containsKey(
+                                    asset.selectionId,
+                                  ),
+                                  onChanged: canSelect
+                                      ? (_) => toggle(asset)
+                                      : null,
+                                ),
                               ),
                             );
                           },
@@ -362,19 +397,104 @@ class _PickerState extends State<_Picker> {
   );
 }
 
-class _Preview extends StatefulWidget {
+class _AssetThumbnail extends StatefulWidget {
   final StudioApi api;
   final String path;
-  const _Preview(this.api, this.path);
+  const _AssetThumbnail(this.api, this.path);
   @override
-  State<_Preview> createState() => _PreviewState();
+  State<_AssetThumbnail> createState() => _AssetThumbnailState();
 }
 
-class _PreviewState extends State<_Preview> {
+class _AssetThumbnailState extends State<_AssetThumbnail> {
   late final future = widget.api.bytes(
     '${widget.path}/preview',
     maxBytes: _fileLimit,
   );
   @override
   Widget build(BuildContext c) => StudioThumbnail(bytes: future, compact: true);
+}
+
+class _AssetPreview extends StatefulWidget {
+  const _AssetPreview({required this.api, required this.asset});
+
+  final StudioApi api;
+  final _Asset asset;
+
+  @override
+  State<_AssetPreview> createState() => _AssetPreviewState();
+}
+
+class _AssetPreviewState extends State<_AssetPreview> {
+  late Future<Uint8List> bytes = load();
+
+  Future<Uint8List> load() => widget.asset.fits
+      ? widget.asset.original(widget.api)
+      : widget.api.bytes('${widget.asset.path}/preview', maxBytes: _fileLimit);
+
+  Widget retry() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('图片暂时无法预览'),
+        TextButton(
+          onPressed: () => setState(() => bytes = load()),
+          child: const Text('重新加载'),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.asset.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            IconButton(
+              tooltip: '关闭图片预览',
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: FutureBuilder<Uint8List>(
+          key: ObjectKey(bytes),
+          future: bytes,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return retry();
+            final data = snapshot.data;
+            if (data == null) {
+              return const Center(
+                child: CircularProgressIndicator.adaptive(
+                  semanticsLabel: '正在加载大图',
+                ),
+              );
+            }
+            return InteractiveViewer(
+              maxScale: 6,
+              child: Center(
+                child: Image.memory(
+                  data,
+                  fit: BoxFit.contain,
+                  semanticLabel: widget.asset.name,
+                  errorBuilder: (_, _, _) => retry(),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ],
+  );
 }

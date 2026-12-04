@@ -1,5 +1,6 @@
 import {decidePending,grantAgency,latestApplication,listApplications,lockApplicant,reviewApplication,submitApplication} from './affiliate-applications.js';
 import {registerPromotionRoutes} from './promotion-report.js';
+import {registerAffiliateSettlements} from './affiliate-settlements.js';
 import type {FastifyRequest} from 'fastify';
 import {z} from 'zod';
 import {pool,tx,type DB} from '@zhixu/db';
@@ -15,12 +16,6 @@ const agentCreate=z.union([
   z.object({email:userEmail,...createTerms}).strict(),
   z.object({userId:z.guid(),...createTerms}).strict(),
 ]);
-const payout=z.object({
-  amountFen:z.string().regex(/^[1-9]\d{0,17}$/),
-  reference:z.string().max(200).transform(s=>s.normalize('NFKC').trim().toUpperCase()).pipe(z.string().min(4).max(100)),
-  reason,
-}).strict();
-
 type Session = {subject_id:string;permissions:string[]};
 type Guards = {
   route:(method:string,path:string,handler:(req:FastifyRequest)=>Promise<unknown>)=>unknown;
@@ -36,33 +31,9 @@ export async function bindRegistrationAffiliate(c:DB, userId:string, code:string
   if (!result.rowCount) fail('AFFILIATE_CODE_INVALID',400,'代理 ID 无效，请核对后重填，或留空注册');
 }
 
-async function recordPayout(agentId:string,actor:string,key:unknown,b:z.infer<typeof payout>) {
-  return tx(async c=>{
-    // A bank reference identifies a single real transfer, even across administrators and retries.
-    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['affiliate-transfer:'+b.reference]);
-    const found=(await c.query('SELECT id,agent_id,delta_fen FROM affiliate_entries WHERE payout_reference=$1',[b.reference])).rows[0];
-    const entryId=found?.id??id();
-    const previous=await idem(c,actor,'affiliate-payout',key,{agentId,...b},entryId);
-    if (found) {
-      if (found.agent_id!==agentId || BigInt(found.delta_fen)!==-BigInt(b.amountFen)) {
-        fail('AFFILIATE_REFERENCE_CONFLICT',409,'这个打款流水号已登记，请核对收款代理和金额');
-      }
-      return {id:found.id};
-    }
-    if (previous) fail('AFFILIATE_PAYOUT_CONFLICT',409,'登记状态需要核对，请刷新代理流水');
-    const agent=await c.query('SELECT id FROM affiliate_agents WHERE id=$1 FOR UPDATE',[agentId]);
-    if (!agent.rowCount) fail('AFFILIATE_NOT_FOUND',404,'找不到该代理');
-    const {rows:[totals]}=await c.query('SELECT COALESCE(SUM(delta_fen),0)::text AS balance FROM affiliate_entries WHERE agent_id=$1',[agentId]);
-    if (BigInt(totals.balance)<BigInt(b.amountFen)) fail('AFFILIATE_BALANCE_INSUFFICIENT',409,'本次金额超过当前可结算佣金');
-    await c.query(`INSERT INTO affiliate_entries(id,agent_id,kind,delta_fen,payout_reference,created_by,note)
-      VALUES($1,$2,'payout',-$3::bigint,$4,$5,$6)`,[entryId,agentId,b.amountFen,b.reference,actor,b.reason]);
-    await audit(c,actor,'billing.adjust',entryId,'affiliate-payout',b.reason);
-    return {id:entryId};
-  });
-}
-
 export function registerAffiliateRoutes({route,user,admin}:Guards) {
   registerPromotionRoutes({route,admin});
+  registerAffiliateSettlements({route,user,admin});
   route('GET','/affiliate/me',async req=>{
     const s=await user(req);
     const [agent,application,settings]=await Promise.all([
@@ -88,7 +59,7 @@ export function registerAffiliateRoutes({route,user,admin}:Guards) {
   });
   for (const part of ['customers','entries','pending-orders'] as const) {
     const details=(agentId:string,params:unknown,fullEmail:boolean,isAdmin:boolean)=>{
-      if (part==='customers') return affiliateCustomers(agentId,params,fullEmail);
+      if (part==='customers') return affiliateCustomers(agentId,params,fullEmail,isAdmin);
       if (part==='pending-orders') return pendingAffiliateOrders(agentId,params,isAdmin);
       return affiliateEntries(agentId,params,fullEmail,isAdmin);
     };
@@ -167,10 +138,5 @@ export function registerAffiliateRoutes({route,user,admin}:Guards) {
       await audit(c,s.subject_id,'prices.publish',aid,'affiliate-rate',`${label(current.rate_bps)} → ${label(b.rateBps)} · ${b.reason}`);
     });
     return affiliateById(aid);
-  });
-  route('POST','/admin/affiliates/:id/payouts',async req=>{
-    const s=await admin(req,'billing.adjust',true);
-    const {id:agentId}=agentParams.parse(req.params);
-    return recordPayout(agentId,s.subject_id,req.headers['idempotency-key'],payout.parse(req.body));
   });
 }

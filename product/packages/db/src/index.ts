@@ -81,7 +81,12 @@ const ACCOUNT_MANAGEMENT_VERSION='20261127-account-management-1';
 const DIRECT_DOWNLINES_VERSION='20261127-direct-downlines-1';
 const USER_NUMBERS_VERSION='20261127-user-numbers-1';
 const IMAGE_RECEIPTS_VERSION='20261127-br-image-receipts-1';
-export const SCHEMA_VERSION='20261203-production-sms-1';
+const PRODUCTION_SMS_VERSION='20261203-production-sms-1';
+const AUDIT_READ_VERSION='20261203-admin-audit-read-1';
+const AFFILIATE_SETTLEMENT_VERSION='20261203-affiliate-settlements-1';
+const TEMPORARY_RECORD_RETENTION_VERSION='20261203-temporary-record-retention-1';
+const DURABLE_QUEUE_VERSION='20261204-durable-generation-queue-1';
+export const SCHEMA_VERSION=DURABLE_QUEUE_VERSION;
 export async function assertSchemaReady(){try{const row=(await pool.query('SELECT version FROM schema_migrations WHERE version=$1',[SCHEMA_VERSION])).rows[0];if(!row)throw new Error('missing');}catch{throw new Error('Database schema is not ready; run npm run migrate -w @zhixu/api before starting production API');}}
 export async function migrate(){if(process.env.ZHIXU_TEST_SCHEMA_READY==='1'&&databaseSchema?.startsWith('test_'))return;await tx(async c=>{await c.query('SELECT pg_advisory_xact_lock(418017)');await c.query('CREATE TABLE IF NOT EXISTS schema_migrations(version text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())');if((await c.query('SELECT version FROM schema_migrations WHERE version=$1',[BASE_SCHEMA_VERSION])).rowCount)return;await c.query(`
 CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY,email text UNIQUE NOT NULL,name text NOT NULL DEFAULT '',password_hash text NOT NULL,status text NOT NULL DEFAULT 'active',created_at timestamptz NOT NULL DEFAULT now());
@@ -193,7 +198,7 @@ CREATE INDEX IF NOT EXISTS audit_mfa_failures ON audit(actor_id,created_at DESC)
 CREATE OR REPLACE FUNCTION immutable_record() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'append only'; END $$;
 DROP TRIGGER IF EXISTS ledger_immutable ON ledger; CREATE TRIGGER ledger_immutable BEFORE UPDATE OR DELETE ON ledger FOR EACH ROW EXECUTE FUNCTION immutable_record();
 DROP TRIGGER IF EXISTS audit_immutable ON audit; CREATE TRIGGER audit_immutable BEFORE UPDATE OR DELETE ON audit FOR EACH ROW EXECUTE FUNCTION immutable_record();
-`);await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[BASE_SCHEMA_VERSION]);});await migrateAffiliates();await migrateAffiliateCashPending();await migrateProviderHealth();await migrateGeneratedOutputs();await migrateWorkspace();await migrateCollections();await migrateGalleryMetadata();await migrateCollectionDetails();await migrateGalleryPurgeAndFavoriteTools();await migratePromotion();await migrateToolVisibility();await migrateCustomerSupport();await migratePackagePricing();await migrateStudioTools();await migratePromptLibrary();await migrateMaterialCategories();await migrateSingleDesign();await migrateDesignResources();await migrateBriefPresets();await migrateInspiration();await migrateAdditionalBriefs();await migrateBriefNames();await migrateGeneLocks();await migrateGenePresetNames();await migrateUserPhones();await migratePhoneCodes();await migrateSupportContext();await migratePhoneResets();await migrateRefundNotifications();await migrateStyleReviews();await migrateAccountManagement();await migrateDirectDownlines();await migrateUserNumbers();await migrateImageReceipts();await migrateProductionSms();}
+`);await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[BASE_SCHEMA_VERSION]);});await migrateAffiliates();await migrateAffiliateCashPending();await migrateProviderHealth();await migrateGeneratedOutputs();await migrateWorkspace();await migrateCollections();await migrateGalleryMetadata();await migrateCollectionDetails();await migrateGalleryPurgeAndFavoriteTools();await migratePromotion();await migrateToolVisibility();await migrateCustomerSupport();await migratePackagePricing();await migrateStudioTools();await migratePromptLibrary();await migrateMaterialCategories();await migrateSingleDesign();await migrateDesignResources();await migrateBriefPresets();await migrateInspiration();await migrateAdditionalBriefs();await migrateBriefNames();await migrateGeneLocks();await migrateGenePresetNames();await migrateUserPhones();await migratePhoneCodes();await migrateSupportContext();await migratePhoneResets();await migrateRefundNotifications();await migrateStyleReviews();await migrateAccountManagement();await migrateDirectDownlines();await migrateUserNumbers();await migrateImageReceipts();await migrateProductionSms();await migrateJobsCreatedIndex();await migrateAuditRead();await migrateAffiliateSettlements();await migrateTemporaryRecordRetention();await migrateDurableQueue();}
 
 async function migrateAffiliates(){await tx(async c=>{await c.query('SELECT pg_advisory_xact_lock(418017)');if((await c.query('SELECT version FROM schema_migrations WHERE version=$1',[AFFILIATE_SCHEMA_VERSION])).rowCount)return;await c.query(`
 CREATE TABLE IF NOT EXISTS affiliate_agents(id uuid PRIMARY KEY,user_id uuid NOT NULL UNIQUE REFERENCES users(id),code text NOT NULL UNIQUE CHECK(code=upper(code)),rate_bps integer CHECK(rate_bps BETWEEN 0 AND 10000),created_at timestamptz NOT NULL DEFAULT now());
@@ -746,10 +751,102 @@ async function migrateImageReceipts(){
 async function migrateProductionSms() {
  await tx(async c=>{
   await c.query('SELECT pg_advisory_xact_lock(418017)');
-  if ((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[SCHEMA_VERSION])).rowCount) return;
+  if ((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[PRODUCTION_SMS_VERSION])).rowCount) return;
   await c.query(`ALTER TABLE phone_verifications ADD COLUMN digest text, ADD COLUMN attempts integer NOT NULL DEFAULT 0;
    CREATE TABLE sms_send_limits(bucket text PRIMARY KEY,expires_at timestamptz NOT NULL,requests integer NOT NULL);
    CREATE INDEX sms_send_limits_expiry ON sms_send_limits(expires_at)`);
-  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[SCHEMA_VERSION]);
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[PRODUCTION_SMS_VERSION]);
+ });
+}
+
+async function migrateAuditRead() {
+ await tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(418017)');
+  if ((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[AUDIT_READ_VERSION])).rowCount) return;
+  await c.query('SELECT pg_advisory_xact_lock(418018)');
+  await c.query(`UPDATE admins SET permissions=permissions || '["audit.read"]'::jsonb,
+    access_revision=gen_random_uuid() WHERE permissions @> '["users.read","admins.manage"]'::jsonb
+    AND NOT (permissions ? 'audit.read')`);
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[AUDIT_READ_VERSION]);
+ });
+}
+
+async function migrateJobsCreatedIndex() {
+ const version='20261203-jobs-created-index-1';
+ await tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(418017)');
+  if ((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[version])).rowCount) return;
+  await c.query('CREATE INDEX IF NOT EXISTS jobs_created ON jobs(created_at DESC,id DESC) INCLUDE (status)');
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[version]);
+ });
+}
+
+async function migrateDurableQueue(){
+ await tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(418017)');
+  if((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[DURABLE_QUEUE_VERSION])).rowCount)return;
+  await c.query(`
+   ALTER TABLE jobs ADD COLUMN durable_queue boolean NOT NULL DEFAULT false;
+   ALTER TABLE jobs ADD COLUMN queue_expires_at timestamptz;
+   ALTER TABLE jobs ADD COLUMN queue_input_bytes bigint NOT NULL DEFAULT 0 CHECK(queue_input_bytes>=0);
+   ALTER TABLE jobs ADD COLUMN queue_recognition jsonb;
+   CREATE TABLE job_submission_inputs(
+    job_id uuid NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    input_id text NOT NULL,
+    mime text NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')),
+    content bytea NOT NULL CHECK(octet_length(content) BETWEEN 1 AND 12582912),
+    PRIMARY KEY(job_id,input_id)
+   );
+   ALTER TABLE job_submission_inputs ALTER COLUMN content SET STORAGE EXTERNAL;
+   CREATE INDEX jobs_durable_waiting ON jobs(queued_at,id) INCLUDE (user_id)
+    WHERE durable_queue AND status='queued' AND NOT cancel_requested;
+   CREATE INDEX jobs_durable_expiring ON jobs(queue_expires_at,id)
+    WHERE durable_queue AND status IN ('awaiting_upload','ready','queued');
+   CREATE INDEX jobs_durable_storage ON jobs(id) INCLUDE (status,queue_input_bytes)
+    WHERE durable_queue AND (queue_input_bytes>0 OR status IN ('awaiting_upload','ready','queued'));
+  `);
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[DURABLE_QUEUE_VERSION]);
+ });
+}
+
+async function migrateTemporaryRecordRetention(){
+ await tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(418017)');
+  if((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[TEMPORARY_RECORD_RETENTION_VERSION])).rowCount)return;
+  await c.query(`CREATE INDEX IF NOT EXISTS quotes_unconsumed_expiry ON quotes(expires_at,id) WHERE consumed_job_id IS NULL;
+    CREATE INDEX IF NOT EXISTS job_items_released_temporary_expiry ON job_items(output_expires,id)
+      WHERE state='released' AND output_expires IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS asset_members_output_reference ON asset_members(item_id) WHERE item_id IS NOT NULL;`);
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[TEMPORARY_RECORD_RETENTION_VERSION]);
+ });
+}
+
+async function migrateAffiliateSettlements() {
+ await tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(418017)');
+  if ((await c.query('SELECT 1 FROM schema_migrations WHERE version=$1',[AFFILIATE_SETTLEMENT_VERSION])).rowCount) return;
+  await c.query(`
+   CREATE TABLE affiliate_settlements (
+    id uuid PRIMARY KEY,
+    agent_id uuid NOT NULL REFERENCES affiliate_agents(id),
+    amount_fen bigint NOT NULL CHECK(amount_fen > 0),
+    status text NOT NULL DEFAULT 'pending',
+    created_by uuid NOT NULL REFERENCES admins(id),
+    create_reason text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    resolved_by uuid REFERENCES admins(id),
+    resolve_reason text,
+    resolved_at timestamptz,
+    payout_entry_id uuid UNIQUE REFERENCES affiliate_entries(id),
+    CHECK (
+     (status='pending' AND resolved_by IS NULL AND resolve_reason IS NULL AND resolved_at IS NULL AND payout_entry_id IS NULL)
+     OR (status IN ('paid','cancelled') AND resolved_by IS NOT NULL AND resolve_reason IS NOT NULL AND resolved_at IS NOT NULL
+         AND (status='paid')=(payout_entry_id IS NOT NULL))
+    )
+   );
+   CREATE UNIQUE INDEX affiliate_one_pending_settlement ON affiliate_settlements(agent_id) WHERE status='pending';
+   CREATE INDEX affiliate_settlements_agent_created ON affiliate_settlements(agent_id,created_at DESC,id DESC);
+  `);
+  await c.query('INSERT INTO schema_migrations(version) VALUES($1)',[AFFILIATE_SETTLEMENT_VERSION]);
  });
 }

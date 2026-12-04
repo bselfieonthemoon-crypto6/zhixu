@@ -1,5 +1,20 @@
 const imageProgressInterval = Duration(seconds: 2);
 
+String? queueWaitLabel(Map row) {
+  if (row['status'] != 'queued') return null;
+  final queue = row['queue'];
+  final seconds = queue is Map ? queue['estimatedWaitSeconds'] : null;
+  if (seconds is! num || !seconds.isFinite || seconds < 0) return null;
+  final minutes = (seconds / 60).ceil();
+  if (minutes == 0) return '预计 1 分钟内开始';
+  if (minutes < 60) return '预计等待约 $minutes 分钟';
+  final hours = minutes ~/ 60;
+  final remainder = minutes % 60;
+  return remainder == 0
+      ? '预计等待约 $hours 小时'
+      : '预计等待约 $hours 小时 $remainder 分钟';
+}
+
 const taskStates = {
   'awaiting_upload': '等待上传',
   'ready': '准备执行',

@@ -1,4 +1,4 @@
-import {TOOL_IDS} from '@zhixu/contracts';
+import {STUDIO_TOOL_IDS,TOOL_IDS,type ToolId} from '@zhixu/contracts';
 import {operationRegistry,outputKind} from '@zhixu/workflows-server';
 import type {DB} from '@zhixu/db';
 import {resolveToolPrice} from './tool-pricing.js';
@@ -11,6 +11,11 @@ const firstCatalogPackages = [
   {name:'工作室包',yuan:299,credits:360},
   {name:'批量创作包',yuan:699,credits:900},
 ];
+const studioTools=new Set<ToolId>(STUDIO_TOOL_IDS);
+function defaultPriceOperations(toolId:ToolId){
+  // Studio retries inherit the generation price until an operator specifies an override.
+  return operationRegistry[toolId].filter(operation=>operation!=='retry'||!studioTools.has(toolId));
+}
 
 // Called inside one transaction. The marker also preserves the IDs and rate
 // used before publication; subsequent operator edits survive every rerun.
@@ -20,7 +25,7 @@ async function installFirstCatalog(c:DB) {
   if (marker.rowCount) return {applied:false,version:firstCatalogVersion};
   const previous=(await c.query("SELECT id,rules FROM prices WHERE status='published' ORDER BY published_at DESC LIMIT 1")).rows[0];
   const priceId=id();
-  const rules=TOOL_IDS.flatMap(toolId=>operationRegistry[toolId].map(operation=>({
+  const rules=TOOL_IDS.flatMap(toolId=>defaultPriceOperations(toolId).map(operation=>({
     toolId,operation,unitPrice:outputKind(toolId,operation)==='image'?'100':'0',
     enabled:previous ? (resolveToolPrice(toolId,operation,previous.rules).rule?.enabled ?? false) : true,
   })));
@@ -57,7 +62,7 @@ export async function installCommercialCatalog(c:DB) {
     return {applied:false,version:commercialVersion};
   await installFirstCatalog(c);
   const current=(await c.query("SELECT id,rules FROM prices WHERE status='published' ORDER BY published_at DESC,id DESC LIMIT 1")).rows[0];
-  const rules=TOOL_IDS.flatMap(toolId=>operationRegistry[toolId].map(operation=>({
+  const rules=TOOL_IDS.flatMap(toolId=>defaultPriceOperations(toolId).map(operation=>({
     toolId,operation,unitPrice:outputKind(toolId,operation)==='image'?'1000':'0',
     enabled:resolveToolPrice(toolId,operation,current.rules).rule?.enabled??false,
   })));

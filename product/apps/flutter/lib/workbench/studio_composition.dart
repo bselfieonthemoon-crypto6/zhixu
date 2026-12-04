@@ -249,6 +249,11 @@ class _StudioCompositionState extends State<StudioComposition> {
             ),
             const SizedBox(height: StudioStyle.itemGap),
           ],
+          if (tool == 'color-adjust' && work.params['filter'] != '原图')
+            Text(
+              '手动微调会叠加在所选滤镜上。切换滤镜会保留微调。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (tool == 'color-adjust')
             Align(
               alignment: Alignment.centerRight,

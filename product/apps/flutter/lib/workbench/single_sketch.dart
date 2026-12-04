@@ -496,6 +496,7 @@ class _SketchState extends State<_SketchPage> {
       );
       final w = widget.work, assets = doc.assets.toSet();
       final dependencies = [for (final id in assets) files[id]!];
+      w.selectSingleDesignSource('sketch');
       w.params['_singleSketchDocument'] = doc.encode();
       w.files['_singleSketchAssets'] = dependencies;
       w.files['sketch'] = [img];

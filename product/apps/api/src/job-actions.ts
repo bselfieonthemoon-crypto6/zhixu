@@ -1,8 +1,8 @@
-import type {PriceRule,TaskSpec,ToolId} from '@zhixu/contracts';
+import {STUDIO_TOOL_IDS,type PriceRule,type TaskSpec,type ToolId} from '@zhixu/contracts';
 import {operationRegistry} from '@zhixu/workflows-server';
 import {pool,type DB} from '@zhixu/db';
 import {resolveToolPrice} from './tool-pricing.js';
-import {fail} from './security.js';
+import {canonical,fail,hash} from './security.js';
 import {terminalJobStates} from './worker-state.js';
 
 // New claims use exact item IDs. Unlinked pre-upgrade children conservatively
@@ -36,6 +36,8 @@ function decide(reasons:Record<string,string|null>):Decision {
 }
 
 type FollowUp=NonNullable<TaskSpec['followUp']>;
+type LookbookMaster={itemId:string;sha256:string};
+const studioIds=new Set<string>(STUDIO_TOOL_IDS);
 type Pricing={rules:PriceRule[],visible:boolean,mode:string};
 export function followUpPriceReason(tool:ToolId,mode:string,action:string,rules:PriceRule[]){
  const operations=action==='retry'&&tool==='look'&&mode==='lookbook'?['retry','generate']:[action];
@@ -113,23 +115,64 @@ async function inferFollowUp(owner:string,spec:TaskSpec,db:typeof pool|DB){
  return {jobId:candidates.rows[0].id as string,action,itemIds:candidates.rows[0].items as string[]};
 }
 
+export async function retryWorkflowVersion(owner:string,spec:TaskSpec) {
+ if(spec.operation!=='retry'||!studioIds.has(spec.toolId))return;
+ if(spec.followUp?.action!=='retry')fail('FOLLOW_UP_SOURCE_REQUIRED',409,'请从原任务选择要重试的项目');
+ const {rows:[source]}=await pool.query(`SELECT q.plan->>'version' AS version
+   FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 AND j.tool_id=$3`,[spec.followUp!.jobId,owner,spec.toolId]);
+ if(!source)fail('NOT_FOUND',404);
+ if(!source.version)fail('FOLLOW_UP_SOURCE_REQUIRED',409,'原任务版本缺失，请重新创建任务');
+ return source.version as string;
+}
+
+function retrySource(spec:TaskSpec){
+ const {operation,outputSelection,followUp,...source}=spec;
+ return source;
+}
+
+async function findLookbookMaster(c:DB|typeof pool,owner:string,parent:string,pinned?:LookbookMaster):Promise<LookbookMaster> {
+ const {rows:[master]}=await c.query(`SELECT i.id,i.output_digest FROM job_items i
+  JOIN jobs j ON j.id=i.job_id JOIN quotes q ON q.id=j.quote_id
+  JOIN generated_outputs g ON g.item_id=i.id AND g.user_id=j.user_id AND g.trashed=false
+  WHERE j.user_id=$1 AND j.tool_id='look' AND q.plan#>>'{spec,mode}'='lookbook'
+   AND i.item_key='pose-1' AND i.state='settled' AND i.kind='image' AND i.output_digest IS NOT NULL
+   AND (CASE WHEN $3::uuid IS NOT NULL THEN i.id=$3 AND i.output_digest=$4
+    ELSE j.id=$2::uuid OR (coalesce(q.plan#>>'{spec,followUp,jobId}',q.plan#>>'{inferredFollowUp,jobId}')=($2::uuid)::text
+      AND coalesce(q.plan#>>'{spec,followUp,action}',q.plan#>>'{inferredFollowUp,action}')='retry'
+      AND (q.plan#>'{spec,outputSelection}') ? 'pose-1') END)
+  ORDER BY (j.id=$2::uuid) DESC,j.created_at,i.id LIMIT 1`,[owner,parent,pinned?.itemId??null,pinned?.sha256??null]);
+ if(!master)fail('LOOKBOOK_MASTER_UNAVAILABLE',409,'请先完成套图首张母图，再重试其他机位');
+ return {itemId:master.id,sha256:master.output_digest};
+}
+
+export async function loadLookbookMaster(owner:string,binding:LookbookMaster){
+ const {rows:[master]}=await pool.query(`SELECT g.content,i.output_mime FROM generated_outputs g
+  JOIN job_items i ON i.id=g.item_id WHERE g.user_id=$1 AND g.item_id=$2 AND g.trashed=false
+   AND i.item_key='pose-1' AND i.state='settled' AND i.kind='image' AND i.output_digest=$3`,[owner,binding.itemId,binding.sha256]);
+ if(!master||hash(master.content)!==binding.sha256)fail('LOOKBOOK_MASTER_UNAVAILABLE',409,'套图母图已不可用，请重新生成');
+ return {bytes:master.content as Uint8Array,mime:master.output_mime as string};
+}
+
 export async function requireJobFollowUp(owner:string,spec:TaskSpec,db?:DB,quotedLink?:FollowUp){
  const link=spec.followUp??quotedLink??await inferFollowUp(owner,spec,db??pool);
  if(!link)return;
  const client=db??pool;
- const result=await client.query('SELECT * FROM jobs WHERE id=$1 AND user_id=$2'+(db?' FOR UPDATE':''),[link.jobId,owner]);
+ const result=await client.query('SELECT j.*,q.plan AS original_plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2'+(db?' FOR UPDATE OF j':''),[link.jobId,owner]);
  const parent=result.rows[0];
  if(!parent)fail('NOT_FOUND',404);
  const lookbookRetry=link.action==='retry'&&spec.toolId==='look'&&spec.mode==='lookbook'&&spec.operation==='generate';
  if(parent.tool_id!==spec.toolId||parent.work_instance_id!==spec.workInstanceId||
     (spec.operation!==link.action&&!lookbookRetry))fail('FOLLOW_UP_MISMATCH',409,'操作与原任务不一致');
+ if((lookbookRetry||spec.operation==='retry'&&studioIds.has(spec.toolId))&&
+    (!parent.original_plan?.spec||canonical(retrySource(spec))!==canonical(retrySource(parent.original_plan.spec))))
+  fail('FOLLOW_UP_MISMATCH',409,'重试必须使用原任务的素材和生成设置');
  const items=(await client.query(`SELECT i.id,i.item_key,i.state,${retryClaimSql}
    FROM job_items i JOIN jobs parent ON parent.id=i.job_id WHERE parent.id=$1`,[parent.id])).rows;
  const restriction=jobActions(parent,items).unavailableActions[link.action];
  if(restriction)fail('FOLLOW_UP_UNAVAILABLE',409,restriction);
  if(link.action==='append'){
   if(link.itemIds.length)fail('FOLLOW_UP_MISMATCH',409,'追加批次不能指定重试项目');
-  return link;
+  return {link};
  }
  const selected=items.filter(item=>link.itemIds.includes(item.id));
  const keys=new Set(spec.outputSelection??[]);
@@ -139,5 +182,7 @@ export async function requireJobFollowUp(owner:string,spec:TaskSpec,db?:DB,quote
   const reason=itemRestriction(item);
   if(reason)fail('FOLLOW_UP_UNAVAILABLE',409,reason);
  }
- return link;
+ return {link,...(lookbookRetry&&!keys.has('pose-1')?{
+  lookbookMaster:await findLookbookMaster(client,owner,parent.id,parent.original_plan?.lookbookMaster),
+ }:{})};
 }

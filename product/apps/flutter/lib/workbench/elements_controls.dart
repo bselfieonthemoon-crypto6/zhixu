@@ -121,6 +121,8 @@ class ElementsStudioControls extends StatefulWidget {
   final VoidCallback changed;
   final Future<void> Function(String) submit, useVersion;
   final Widget Function(VoidCallback submit)? primaryControls;
+  final Widget Function(Widget editor, Widget submission, Widget assistant)?
+  arrange;
   final Future<WorkImage?> Function()? pickReference;
   final GlobalKey<DetailReferenceInputState>? referenceAnnotationKey;
   final Future<void> Function()? addReferencesFromDevice,
@@ -137,6 +139,7 @@ class ElementsStudioControls extends StatefulWidget {
     required this.submit,
     required this.useVersion,
     this.primaryControls,
+    this.arrange,
     this.pickReference,
     this.referenceAnnotationKey,
     this.addReferencesFromDevice,
@@ -391,69 +394,71 @@ class _ElementsStudioControlsState extends State<ElementsStudioControls> {
           p['inputText'],
         ].any((v) => v is String && v.trim().isNotEmpty);
     final point = w.selections.firstOrNull?.box.center;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        heading('设计想法'),
-        field('inputText', '本轮指令', hint: '补充元素大小、材质、颜色及保留要求', multi: true),
-        const SizedBox(height: 12),
-        widget.primaryControls?.call(
-              () => action(() => submit('generate', vs)),
-            ) ??
-            WorkbenchActions(
-              maxColumns: 2,
-              children: [
-                FilledButton(
-                  onPressed: !valid || busy
-                      ? null
-                      : () => action(() => submit('generate', vs)),
-                  child: const Text('生成加元素效果'),
-                ),
-              ],
-            ),
-        if (!valid)
-          Text(source == null ? '先添加服装原图。' : '填写本轮指令，或在「元素与位置」中选择元素。'),
-        if (issue != null)
-          Text(
-            issue!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        const SizedBox(height: 16),
-        OptionSection(
-          key: ValueKey('elements:${w.id}:features'),
-          title: '元素与位置',
-          summary: [
-            p['elementCategory'],
-            p['elementDetail'],
-            p['elementPlacement'],
-            if (point != null) '已标记位置',
-          ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · '),
-          children: [
-            heading('选择元素'),
-            for (final e in _elements.entries) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 8),
-                child: Text(e.key),
-              ),
-              WorkbenchActions(
-                minWidth: 68,
-                maxColumns: 5,
-                children: [
-                  for (final s in e.value)
-                    ChoiceChip(
-                      label: Text(s),
-                      selected: p['elementCategory'] == s,
-                      onSelected: busy
-                          ? null
-                          : (v) =>
-                                change(() => p['elementCategory'] = v ? s : ''),
-                    ),
-                ],
+    final instruction = field(
+      'inputText',
+      '本轮指令',
+      hint: '补充元素大小、材质、颜色及保留要求',
+      multi: true,
+    );
+    final submission = <Widget>[
+      widget.primaryControls?.call(
+            () => action(() => submit('generate', vs)),
+          ) ??
+          WorkbenchActions(
+            maxColumns: 2,
+            children: [
+              FilledButton(
+                onPressed: !valid || busy
+                    ? null
+                    : () => action(() => submit('generate', vs)),
+                child: const Text('生成加元素效果'),
               ),
             ],
-            const SizedBox(height: 12),
-            field('elementDetail', '元素细节', hint: '例如花朵刺绣、金属纽扣'),
-            heading('添加位置'),
+          ),
+      if (!valid) Text(source == null ? '先添加服装原图。' : '填写本轮指令，或在「元素与位置」中选择元素。'),
+      if (issue != null)
+        Text(
+          issue!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+    ];
+    final editingOptions = <Widget>[
+      OptionSection(
+        key: ValueKey('elements:${w.id}:features'),
+        title: '元素与位置',
+        summary: [
+          p['elementCategory'],
+          p['elementDetail'],
+          if (point == null) p['elementPlacement'],
+          if (point != null) '已标记位置',
+        ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · '),
+        children: [
+          heading('选择元素'),
+          for (final e in _elements.entries) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 8),
+              child: Text(e.key),
+            ),
+            WorkbenchActions(
+              minWidth: 68,
+              maxColumns: 5,
+              children: [
+                for (final s in e.value)
+                  ChoiceChip(
+                    label: Text(s),
+                    selected: p['elementCategory'] == s,
+                    onSelected: busy
+                        ? null
+                        : (v) =>
+                              change(() => p['elementCategory'] = v ? s : ''),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          field('elementDetail', '元素细节', hint: '例如花朵刺绣、金属纽扣'),
+          heading('添加位置'),
+          if (point == null) ...[
             WorkbenchActions(
               minWidth: 70,
               maxColumns: 4,
@@ -464,176 +469,201 @@ class _ElementsStudioControlsState extends State<ElementsStudioControls> {
                     selected: p['elementPlacement'] == s,
                     onSelected: busy
                         ? null
-                        : (v) =>
-                              change(() => p['elementPlacement'] = v ? s : ''),
+                        : (v) => change(() => p['elementPlacement'] = v ? s : ''),
                   ),
               ],
             ),
             const SizedBox(height: 12),
             field('elementPlacement', '自定义位置'),
-            const SizedBox(height: 8),
-            WorkbenchActions(
-              maxColumns: 2,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: busy || source == null
-                      ? null
-                      : () => action(markPoint),
-                  icon: const Icon(Icons.gps_fixed),
-                  label: Text(point == null ? '在图上标记位置' : '修改位置标记'),
-                ),
-                if (point != null)
-                  TextButton(
-                    onPressed: busy ? null : () => change(w.selections.clear),
-                    child: Text(
-                      '清除标记 ${(point.dx * 100).round()}% / ${(point.dy * 100).round()}%',
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        ElementReferenceInput(
-          key: ValueKey('elements:${w.id}:references'),
-          work: w,
-          busy: busy,
-          pick: widget.pickReference,
-          annotationKey: widget.referenceAnnotationKey,
-          addFromDevice: widget.addReferencesFromDevice,
-          addFromCloud: widget.addReferencesFromCloud,
-          onDrop: widget.dropReferences,
-          changed: change,
-        ),
-        OptionSection(
-          key: ValueKey('elements:${w.id}:history'),
-          title: '设计助手与版本',
-          childSpacing: StudioStyle.itemGap,
-          summary: current == null ? '' : '当前基准 V${current.number}',
-          children: [
-            if (source == null) const Text('添加服装原图后，可分析面料、选择元素或输入设计想法。'),
-            for (final v
-                in vs
-                    .skip(indexPage * recordPageSize)
-                    .take(recordPageSize)) ...[
-              if (v.instruction.isNotEmpty)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Card(
-                    color: Theme.of(context).colorScheme.secondaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Text(v.instruction),
-                    ),
+          ] else
+            const Text('本次按图片上的标记定位。清除标记后可改用部位。'),
+          const SizedBox(height: 8),
+          WorkbenchActions(
+            maxColumns: 2,
+            children: [
+              OutlinedButton.icon(
+                onPressed: busy || source == null
+                    ? null
+                    : () => action(markPoint),
+                icon: const Icon(Icons.gps_fixed),
+                label: Text(point == null ? '在图上标记位置' : '修改位置标记'),
+              ),
+              if (point != null)
+                TextButton(
+                  onPressed: busy ? null : () => change(w.selections.clear),
+                  child: Text(
+                    '清除标记 ${(point.dx * 100).round()}% / ${(point.dy * 100).round()}%',
                   ),
                 ),
-              Card(
+            ],
+          ),
+        ],
+      ),
+      ElementReferenceInput(
+        key: ValueKey('elements:${w.id}:references'),
+        work: w,
+        busy: busy,
+        pick: widget.pickReference,
+        annotationKey: widget.referenceAnnotationKey,
+        addFromDevice: widget.addReferencesFromDevice,
+        addFromCloud: widget.addReferencesFromCloud,
+        onDrop: widget.dropReferences,
+        changed: change,
+      ),
+    ];
+    final assistant = OptionSection(
+      key: ValueKey('elements:${w.id}:history'),
+      title: '设计助手与版本',
+      childSpacing: StudioStyle.itemGap,
+      summary: current == null ? '' : '当前基准 V${current.number}',
+      children: [
+        if (source == null) const Text('添加服装原图后，可分析面料、选择元素或输入设计想法。'),
+        for (final v
+            in vs.skip(indexPage * recordPageSize).take(recordPageSize)) ...[
+          if (v.instruction.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Card(
+                color: Theme.of(context).colorScheme.secondaryContainer,
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    spacing: StudioStyle.itemGap,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '设计助手 · V${v.number}${v.number == 0 ? ' 原稿' : ''}',
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                          ),
-                          if (current == v)
-                            const Icon(Icons.check_circle, size: 18),
-                        ],
-                      ),
-                      if (v.analysis?['category'] != null ||
-                          v.analysis?['fabric'] != null)
-                        Text(
-                          [
-                            v.analysis?['category'],
-                            v.analysis?['fabric'],
-                          ].whereType<String>().join(' · '),
-                        ),
-                      if (v.analysis?['source'] == 'fallback')
-                        const Text('识别暂不可用，以下为默认工艺建议。'),
-                      if (_ideas(v.analysis).isNotEmpty)
-                        WorkbenchActions(
-                          minWidth: 180,
-                          maxColumns: 2,
-                          children: [
-                            for (final idea in _ideas(v.analysis))
-                              TextButton.icon(
-                                onPressed: busy
-                                    ? null
-                                    : () => action(() => useIdea(v, idea)),
-                                icon: const Icon(Icons.add, size: 16),
-                                label: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(idea),
-                                ),
-                              ),
-                          ],
-                        ),
-                      WorkbenchActions(
-                        maxColumns: 2,
-                        children: [
-                          if (current != v)
-                            OutlinedButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => action(() => select(v)),
-                              child: Text('以 V${v.number} 为基准'),
-                            ),
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () => action(() async {
-                                    if (current != v) await select(v);
-                                    await submit(
-                                      _ideas(v.analysis).isEmpty
-                                          ? 'analyze'
-                                          : 'refresh',
-                                      vs,
-                                    );
-                                  }),
-                            child: Text(
-                              _ideas(v.analysis).isEmpty ? '分析此版本' : '换一批建议',
-                            ),
-                          ),
-                          if (v.job != null &&
-                              v.item != null &&
-                              widget.previewVersion != null)
-                            OutlinedButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => action(
-                                      () => widget.previewVersion!(
-                                        v.job!,
-                                        v.item!,
-                                      ),
-                                    ),
-                              child: const Text('原图对比'),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  padding: const EdgeInsets.all(10),
+                  child: Text(v.instruction),
                 ),
               ),
-            ],
-            RecordPager(
-              page: indexPage,
-              hasNext: (indexPage + 1) * recordPageSize < vs.length,
-              onPrevious: () => setState(() => historyPage = indexPage - 1),
-              onNext: () => setState(() => historyPage = indexPage + 1),
             ),
-            OutlinedButton(
-              onPressed: busy || source == null
-                  ? null
-                  : () => action(() => submit('hd', vs)),
-              child: const Text('高清重绘'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                spacing: StudioStyle.itemGap,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '设计助手 · V${v.number}${v.number == 0 ? ' 原稿' : ''}',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (current == v)
+                        const Icon(Icons.check_circle, size: 18),
+                    ],
+                  ),
+                  if (v.analysis?['category'] != null ||
+                      v.analysis?['fabric'] != null)
+                    Text(
+                      [
+                        v.analysis?['category'],
+                        v.analysis?['fabric'],
+                      ].whereType<String>().join(' · '),
+                    ),
+                  if (v.analysis?['source'] == 'fallback')
+                    const Text('识别暂不可用，以下为默认工艺建议。'),
+                  if (_ideas(v.analysis).isNotEmpty)
+                    WorkbenchActions(
+                      minWidth: 180,
+                      maxColumns: 2,
+                      children: [
+                        for (final idea in _ideas(v.analysis))
+                          TextButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => action(() => useIdea(v, idea)),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(idea),
+                            ),
+                          ),
+                      ],
+                    ),
+                  WorkbenchActions(
+                    maxColumns: 2,
+                    children: [
+                      if (current != v)
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => action(() => select(v)),
+                          child: Text('以 V${v.number} 为基准'),
+                        ),
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => action(() async {
+                                if (current != v) await select(v);
+                                await submit(
+                                  _ideas(v.analysis).isEmpty
+                                      ? 'analyze'
+                                      : 'refresh',
+                                  vs,
+                                );
+                              }),
+                        child: Text(
+                          _ideas(v.analysis).isEmpty ? '分析此版本' : '换一批建议',
+                        ),
+                      ),
+                      if (v.job != null &&
+                          v.item != null &&
+                          widget.previewVersion != null)
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => action(
+                                  () => widget.previewVersion!(v.job!, v.item!),
+                                ),
+                          child: const Text('原图对比'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
+          ),
+        ],
+        RecordPager(
+          page: indexPage,
+          hasNext: (indexPage + 1) * recordPageSize < vs.length,
+          onPrevious: () => setState(() => historyPage = indexPage - 1),
+          onNext: () => setState(() => historyPage = indexPage + 1),
+        ),
+        OutlinedButton(
+          onPressed: busy || source == null
+              ? null
+              : () => action(() => submit('hd', vs)),
+          child: const Text('高清重绘'),
+        ),
+      ],
+    );
+    if (widget.arrange case final arrange?) {
+      return arrange(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            heading('设计想法'),
+            instruction,
+            const SizedBox(height: 16),
+            ...editingOptions,
           ],
         ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: submission,
+        ),
+        assistant,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        heading('设计想法'),
+        instruction,
+        const SizedBox(height: 12),
+        ...submission,
+        const SizedBox(height: 16),
+        ...editingOptions,
+        assistant,
       ],
     );
   }

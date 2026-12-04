@@ -7,15 +7,19 @@ export type AffiliateAgent = {
   rateBps: number | null;
   effectiveRateBps: number;
   customerCount: number;
+  payingCustomerCount?: number;
+  netPaidFen?: string;
   pendingOrderCount: number;
   grossEarnedFen: string;
   reversedFen: string;
   paidOutFen: string;
   balanceFen: string;
+  reservedPayoutFen?: string;
+  availablePayoutFen?: string;
   createdAt: string;
 };
 
-export type AffiliateCustomer = {id: string; paidOrderCount: number; netCommissionFen: string; email: string | null; phone: string | null; promotionSource?: string | null; createdAt: string};
+export type AffiliateCustomer = {id: string; userNumber?: string; netPaidFen?: string; paidOrderCount: number; netCommissionFen: string; email: string | null; phone: string | null; promotionSource?: string | null; createdAt: string};
 export type AffiliateEntry = {
   id: string;
   kind: 'earn' | 'refund' | 'payout';
@@ -23,6 +27,7 @@ export type AffiliateEntry = {
   orderId: string | null;
   orderKind: 'topup' | 'package' | null;
   customerPhone: string | null;
+  customerNumber?: string | null;
   customerEmail: string | null;
   paidAmountFen: string | null;
   rateBps: number | null;
@@ -30,5 +35,5 @@ export type AffiliateEntry = {
   note: string;
   createdAt: string;
 };
-export type AffiliatePendingOrder = {id: string; orderKind: 'topup' | 'package'; amountFen: string; rateBps: number; createdAt: string};
+export type AffiliatePendingOrder = {id: string; customerNumber?: string; orderKind: 'topup' | 'package'; amountFen: string; rateBps: number; createdAt: string};
 export type AffiliatePage<T> = {items: T[]; nextCursor: string | null};

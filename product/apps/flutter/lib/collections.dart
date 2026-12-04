@@ -1,6 +1,7 @@
 import 'style_reviews.dart';
 import 'studio_select.dart';
 import 'record_pager.dart';
+import 'image_input.dart';
 import 'management_widgets.dart';
 import 'gallery_actions.dart' show galleryImageStateChanges;
 import 'studio_theme.dart';
@@ -831,7 +832,7 @@ class _BoardState extends State<_Board> {
         if (!mounted) return;
         final data = await widget.api.bytes(
           '$path/members/${m['id']}/content',
-          maxBytes: 12 * 1024 * 1024,
+          maxBytes: studioOutputByteLimit,
         );
         bytes += data.length;
         if (bytes > 192 * 1024 * 1024)
@@ -864,12 +865,13 @@ class _BoardState extends State<_Board> {
       for (final file in files) {
         if (!mounted) return;
         setState(() => progress = '正在上传 ${++n} / ${files.length}');
-        if (await file.length() > 12 * 1024 * 1024)
+        if (await file.length() > studioInputByteLimit)
           throw StateError('${file.name} 超过 12 MiB');
         final bytes = await file.readAsBytes(),
             mime = lookupMimeType(file.name, headerBytes: bytes);
         if (!['image/png', 'image/jpeg', 'image/webp'].contains(mime))
           throw StateError('请选择 JPG、PNG 或 WebP 图片');
+        await studioInputAspect(bytes);
         final label = String.fromCharCodes(file.name.runes.take(100));
         await widget.api.putBytes(
           _url('$path/files/${sha256.convert(bytes)}', {'name': label}),

@@ -12,9 +12,9 @@ function proof(method:string,path:string,auth:string,time:string,nonce:string){c
 export function trustedRelay(req:any){const time=String(req.headers['x-zhixu-relay-time']??''),nonce=String(req.headers['x-zhixu-relay-nonce']??''),signature=String(req.headers['x-zhixu-relay-proof']??'');if(!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>60000||!/^[-a-f0-9]{36}$/.test(nonce)||!/^([a-f0-9]{64})$/.test(signature)||!process.env.SECRET_MASTER_KEY)return false;return timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(proof(req.method,req.url,String(req.headers.authorization??''),time,nonce),'hex'));}
 let activeRelays=0;
 export async function relayMemoryRequest(req:any,reply:any,jobId:string,userId:string,node:string):Promise<boolean>{
- const row=(await pool.query('SELECT j.execution_node,n.endpoint,n.expires_at FROM jobs j LEFT JOIN executor_nodes n ON n.id=j.execution_node WHERE j.id=$1 AND j.user_id=$2',[jobId,userId])).rows[0];
+ const row=(await pool.query('SELECT j.durable_queue,j.execution_node,n.endpoint,n.expires_at FROM jobs j LEFT JOIN executor_nodes n ON n.id=j.execution_node WHERE j.id=$1 AND j.user_id=$2',[jobId,userId])).rows[0];
  if(!row)fail('NOT_FOUND',404);
- if(!row.execution_node||row.execution_node===node)return false;
+ if(row.durable_queue||!row.execution_node||row.execution_node===node)return false;
  // Lost unsent uploads can be uploaded again to the current API. Queued work is resolved by sweep.
  if(!row.endpoint||!row.expires_at||new Date(row.expires_at)<=new Date()){
   if(req.method==='PUT')return false;

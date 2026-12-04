@@ -34,6 +34,10 @@ import 'workbench/region_requirements_input.dart';
 import 'workbench/workbench_actions.dart';
 import 'cloud_picker.dart';
 import 'workbench/draft.dart';
+import 'workbench/desktop_tool_columns.dart';
+import 'workbench/tool_usage_example.dart';
+import 'workbench/white_preset.dart';
+import 'workbench/desktop_workspace_tabs.dart';
 import 'workbench/tool_pages.dart';
 import 'workbench/option_section.dart';
 import 'workbench/tool_directory.dart';
@@ -70,6 +74,8 @@ import 'workbench/operations.dart';
 import 'workbench/production.dart';
 import 'workbench/selection_editor.dart';
 import 'workbench/workspace.dart';
+import 'workbench/workspace_journal_native.dart'
+    if (dart.library.js_interop) 'workbench/workspace_journal_web.dart';
 import 'workbench/overview.dart';
 
 const _ink = StudioStyle.ink,
@@ -194,6 +200,13 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
   Future<void>? saving;
   int cloudRevision = 0;
   String savedBody = '', syncError = '';
+  WorkspaceJournal? deviceJournal;
+  late final deviceReady = openDeviceJournal();
+  final deviceFileWrites = <String, Future<void>>{};
+  final deviceFiles = <String>{};
+  String deviceSyncError = '';
+  String? lastDeviceWrite;
+  String get workspaceSyncNotice => syncError.isNotEmpty ? syncError : deviceSyncError;
   int get activeSection =>
       widget.onSection == null ? localSection : widget.section;
   WorkCatalog? directory;
@@ -251,11 +264,14 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
   Future<void> readOverview() async {
     if (!widget.api.signedIn) return;
     try {
-      final response = await (initialSnapshot ??= snapshot());
+      await deviceReady;
+      if (!mounted) return;
+      final ownDraft = readDeviceDraft();
+      final draft = ownDraft?['draft'] ??
+          (await (initialSnapshot ??= snapshot()))['draft'];
       final tools = await catalogData;
       if (overviewUnavailable && directoryUnavailable)
         await refreshVisibility();
-      final draft = response['draft'];
       if (!mounted) return;
       final saved = records(draft?['pages']);
       if (saved.isEmpty) {
@@ -338,21 +354,193 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     );
   });
 
-  Future<({RestoredWorkspace? state, int revision})> readCloudWorkspace(
-    WorkCatalog tools, {
-    bool initial = false,
-  }) async {
-    final request = initial ? initialSnapshot ?? snapshot() : snapshot();
-    if (initial) initialSnapshot = null;
-    final response = await request;
-    final draft = response['draft'];
-    final state = draft == null || !mounted
-        ? null
-        : RestoredWorkspace.fromDraft(draft, tools, widget.api, knownInputs);
-    return (state: state, revision: response['revision'] as int);
+  Future<void> openDeviceJournal() async {
+    if (!widget.api.signedIn) return;
+    try {
+      if (widget.api.workspaceScope case final String scope) {
+        final storage = await WorkspaceJournal.open(scope);
+        if (mounted && widget.api.workspaceScope == scope) deviceJournal = storage;
+      }
+    } catch (_) {
+      deviceSyncError = '此设备无法暂存工作页，仍可同步到云端。';
+    }
   }
 
-  void applyCloudWorkspace(({RestoredWorkspace? state, int revision}) cloud) {
+  String? readDeviceRecord() {
+    try {
+      return deviceJournal?.load();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Json? parseDeviceDraft(String? data) {
+    try {
+      return data == null ? null : Json.from(jsonDecode(data));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Json? readDeviceDraft() => parseDeviceDraft(readDeviceRecord());
+
+  WorkspaceSnapshot currentSnapshot() {
+    for (final recent in [8, 3, 1, 0]) {
+      final state = WorkspaceSnapshot.capture(pages, current, jobs, pending, jobLimit: recent);
+      if (recent == 0 || utf8.encode(jsonEncode(state.draft)).length <= 950 * 1024)
+        return state;
+    }
+    throw StateError('无法建立工作页快照');
+  }
+
+  Future<void> persistDeviceFiles(Iterable<WorkImage> images) async {
+    final journal = deviceJournal;
+    if (journal == null) return;
+    for (final image in images) {
+      if (!image.loaded || image.assetKey != null || image.galleryId != null ||
+          knownInputs.contains(image.digest) || deviceFiles.contains(image.digest)) continue;
+      final digest = image.digest;
+      final task = deviceFileWrites.putIfAbsent(digest, () async {
+        await journal.writeImage(digest, image.file.bytes);
+        deviceFiles.add(digest);
+      });
+      if (mounted) journal.protectUnsavedImages(true);
+      try {
+        await task;
+      } finally {
+        deviceFileWrites.remove(digest);
+        if (deviceFileWrites.isEmpty && deviceSyncError.isEmpty)
+          journal.protectUnsavedImages(false);
+      }
+    }
+  }
+
+  void writeDeviceDraft(WorkspaceSnapshot state, {bool storeFiles = true}) {
+    final journal = deviceJournal;
+    if (journal == null) return;
+    try {
+      final record = jsonEncode({'revision': cloudRevision, 'draft': state.draft});
+      if (journal.load() != record) journal.save(record);
+      lastDeviceWrite = record;
+      deviceSyncError = '';
+      if (storeFiles) {
+        unawaited(persistDeviceFiles(state.images.values).catchError((_) {
+          if (mounted) {
+            journal.protectUnsavedImages(true);
+            setState(() => deviceSyncError = '部分原图尚未暂存，请等待同步完成。');
+          }
+        }));
+      }
+    } catch (_) {
+      deviceSyncError = '此设备无法暂存工作页，请等待云端同步完成。';
+      journal.protectUnsavedImages(true);
+      rethrow;
+    }
+  }
+
+  void discardDeviceDraft(String? record, {Set<String> serverBacked = const {}}) {
+    final journal = deviceJournal;
+    if (journal == null || record == null) return;
+    try {
+      if (!journal.clearIfCurrent(record)) return;
+      if (lastDeviceWrite == record) lastDeviceWrite = null;
+      for (final digest in serverBacked) {
+        if (deviceFileWrites.containsKey(digest) || !deviceFiles.remove(digest)) continue;
+        // A newer checkpoint can carry different images. Only remove bytes the
+        // acknowledged revision already saved on the server.
+        unawaited(journal.removeImage(digest).catchError((_) {}));
+      }
+    } catch (_) {
+      // The server still retains an acknowledged draft.
+    }
+  }
+
+  Json? readDeviceSubmission(String work) {
+    try {
+      final record = deviceJournal?.loadSubmission(work);
+      if (record == null) return null;
+      final data = Json.from(jsonDecode(record));
+      return data['quoteId'] is String ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void clearPendingSubmission(String work) {
+    final intent = pending.remove(work);
+    try {
+      if (intent == null || readDeviceSubmission(work)?['quoteId'] == intent.quote['id']) {
+        deviceJournal?.removeSubmission(work);
+      }
+    } catch (_) {
+      // A stale journal reuses the original quote ID on recovery.
+    }
+  }
+
+  void restoreDeviceSubmissions(RestoredWorkspace state, WorkCatalog tools) {
+    for (final page in state.pages) {
+      final checkpoint = readDeviceSubmission(page.id);
+      if (checkpoint == null || state.pending.containsKey(page.id)) continue;
+      if (state.jobs[page.id]?.any((job) => job['quoteId'] == checkpoint['quoteId']) == true)
+        continue;
+      try {
+        final recovered = RestoredWorkspace.fromDraft(
+          Json.from(checkpoint['draft']), tools, widget.api, knownInputs,
+          readDeviceImage: deviceJournal?.readImage,
+        ).pending[page.id];
+        if (recovered != null) state.pending[page.id] = recovered;
+      } catch (_) {
+        // A malformed local intent cannot prevent opening server work pages.
+      }
+    }
+  }
+
+  Future<({RestoredWorkspace? state, int revision, String? notice, bool fromDevice})> readCloudWorkspace(
+    WorkCatalog tools, {
+    bool initial = false,
+    bool useDevice = true,
+  }) async {
+    await deviceReady;
+    final originalLocal = readDeviceRecord();
+    final local = useDevice ? parseDeviceDraft(originalLocal) : null;
+    final localDraft = local?['draft'];
+    final localRevision = local?['revision'];
+    final request = initial ? initialSnapshot ?? snapshot() : snapshot();
+    if (initial) initialSnapshot = null;
+    Json? response;
+    try {
+      response = localDraft is Map && localRevision is int
+          ? await request.timeout(const Duration(seconds: 4))
+          : await request;
+    } catch (_) {
+      if (localDraft is! Map || localRevision is! int) rethrow;
+    }
+    RestoredWorkspace? restore(dynamic data, {bool device = false}) {
+      if (data == null || !mounted) return null;
+      final state = RestoredWorkspace.fromDraft(
+        Json.from(data), tools, widget.api, knownInputs,
+        readDeviceImage: device ? deviceJournal?.readImage : null,
+      );
+      restoreDeviceSubmissions(state, tools);
+      return state;
+    }
+    if (localDraft is Map && localRevision is int &&
+        !const DeepCollectionEquality().equals(localDraft, response?['draft'])) {
+      final notice = response == null
+          ? '云端暂不可用，已打开本机未同步的工作页。'
+          : response['revision'] != localRevision
+          ? '云端工作页已在其他设备更新，已保留本机未同步的修改。'
+          : null;
+      return (state: restore(localDraft, device: true), revision: localRevision,
+        notice: notice, fromDevice: true);
+    }
+    final state = restore(response?['draft']);
+    discardDeviceDraft(originalLocal);
+    return (state: state, revision: response!['revision'] as int,
+      notice: null, fromDevice: false);
+  }
+
+  void applyCloudWorkspace(({RestoredWorkspace? state, int revision, String? notice, bool fromDevice}) cloud) {
     final state = cloud.state ?? RestoredWorkspace();
     pages
       ..clear()
@@ -368,12 +556,10 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       ..clear()
       ..addAll(state.pending);
     revision++;
-    cloudReady = true;
+    cloudReady = cloud.notice == null;
     cloudRevision = cloud.revision;
-    syncError = '';
-    savedBody = jsonEncode(
-      WorkspaceSnapshot.capture(pages, current, jobs, pending).draft,
-    );
+    syncError = cloud.notice ?? '';
+    savedBody = cloud.fromDevice ? '' : jsonEncode(currentSnapshot().draft);
   }
 
   Future<void> preparePage(WorkDraft page) {
@@ -392,7 +578,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     if (!widget.api.signedIn || catalog == null) return;
     cloudReady = false;
     try {
-      final cloud = await readCloudWorkspace(catalog!);
+      final cloud = await readCloudWorkspace(catalog!, useDevice: false);
       if (!mounted) return;
       setState(() => applyCloudWorkspace(cloud));
       widget.controller?.count.value = openTabs.length;
@@ -406,7 +592,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     final index = pages.indexOf(page);
     pages.removeAt(index);
     jobs.remove(page.id);
-    pending.remove(page.id);
+    clearPendingSubmission(page.id);
     pageLoads.remove(page);
     savedDrafts.removeWhere((draft) => draft.id == page.id);
     if (pages.isEmpty) {
@@ -437,7 +623,20 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       if (controller != null) rememberGuestPages(controller);
       return;
     }
-    if (!cloudReady || !widget.api.signedIn) return;
+    if (!widget.api.signedIn) return;
+    if (deviceJournal != null) {
+      try {
+        final state = currentSnapshot();
+        if (savedBody == jsonEncode(state.draft)) {
+          discardDeviceDraft(lastDeviceWrite);
+        } else {
+          writeDeviceDraft(state);
+        }
+      } catch (_) {
+        // Cloud synchronization can still checkpoint this draft.
+      }
+    }
+    if (!cloudReady) return;
     saveQueued = true;
     saveTimer?.cancel();
     saveTimer = Timer(const Duration(milliseconds: 500), flushSave);
@@ -450,16 +649,17 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     try {
       while (saveQueued && mounted && cloudReady && widget.api.signedIn) {
         saveQueued = false;
-        final snapshot = WorkspaceSnapshot.capture(
-              pages,
-              current,
-              jobs,
-              pending,
-            ),
-            encoded = jsonEncode(snapshot.draft);
+        final snapshot = currentSnapshot(), encoded = jsonEncode(snapshot.draft);
         if (savedBody == encoded) continue;
-        await snapshot.uploadNewInputs(widget.api, knownInputs);
-        if (!mounted) return;
+        final deviceRecord = jsonEncode({'revision': cloudRevision, 'draft': snapshot.draft});
+        final owner = widget.api.workspaceScope;
+        bool isCurrent() => mounted && widget.api.signedIn && widget.api.workspaceScope == owner;
+        await snapshot.uploadNewInputs(
+          widget.api, knownInputs,
+          readDeviceImage: deviceJournal?.readImage,
+          isCurrent: isCurrent,
+        );
+        if (!isCurrent()) return;
         final response = await widget.api.put('/workspace', {
           'revision': cloudRevision,
           'draft': snapshot.draft,
@@ -467,7 +667,20 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         if (!mounted) return;
         cloudRevision = response['revision'];
         savedBody = encoded;
-        if (syncError.isNotEmpty) setState(() => syncError = '');
+        if (jsonEncode(currentSnapshot().draft) == encoded) {
+          discardDeviceDraft(deviceRecord, serverBacked: {
+            for (final image in snapshot.images.values)
+              if (image.loaded && deviceFiles.contains(image.digest) && knownInputs.contains(image.digest)) image.digest,
+          });
+        } else {
+          queueSave();
+        }
+        if (syncError.isNotEmpty || deviceSyncError.isNotEmpty)
+          setState(() {
+            syncError = '';
+            deviceSyncError = '';
+          });
+        if (deviceFileWrites.isEmpty) deviceJournal?.protectUnsavedImages(false);
       }
     } catch (e) {
       if (mounted)
@@ -482,6 +695,19 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     if (cloudReady) {
       queueSave();
       await flushSave();
+      return;
+    }
+    try {
+      final cloud = await snapshot();
+      if (!mounted) return;
+      if (cloud['revision'] == cloudRevision) {
+        setState(() => cloudReady = true);
+        queueSave();
+        await flushSave();
+        return;
+      }
+    } catch (e) {
+      if (mounted) setState(() => syncError = '工作页尚未同步：$e');
       return;
     }
     final reload = await showAdaptiveDialog<bool>(
@@ -651,6 +877,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    deviceJournal?.protectUnsavedImages(false);
     saveTimer?.cancel();
     poll?.cancel();
     galleryUpdates?.cancel();
@@ -692,6 +919,8 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         }
       });
       controller?.count.value = openTabs.length;
+
+      if (cloud?.fromDevice == true && cloud?.notice == null) queueSave();
 
       if (!mounted) return;
       if (incoming != null && controller != null) {
@@ -921,7 +1150,16 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       if (w.source!.digest == images.first.digest) return;
       resetProductionPage(w);
     }
+    if (w.toolId == 'single-design' &&
+        role == 'sketch' &&
+        w.source?.digest != images.first.digest) {
+      w.clearSingleSketchLayers();
+    }
     w.files[role] = List<WorkImage>.of(current);
+    if (w.toolId == 'pose-variants' && role == 'poseReference') {
+      w.params['_poseRequestSource'] = 'reference';
+      w.params.remove('_preferLibraryPoses');
+    }
     if (w.usesSketchGarment) reconcileSketchReference(w, role);
     if (w.toolId == 'tryon' && role == 'swatch')
       w.params.remove('swatchMeasurement');
@@ -1129,65 +1367,77 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     current = pages.indexOf(active);
   }
 
-  Widget workspaceTabs() {
-    final tabs = openTabs;
-    if (tabs.length < 2) return const SizedBox.shrink();
+  bool get desktopWebTabs {
     final platform = Theme.of(context).platform;
-    final desktopWeb =
-        kIsWeb &&
+    return kIsWeb &&
         MediaQuery.sizeOf(context).width >= 720 &&
         platform != TargetPlatform.android &&
         platform != TargetPlatform.iOS;
-    final strip = SizedBox(
-      height: desktopWeb ? 48 : 52,
+  }
+
+  Widget workspaceTabs() {
+    final tabs = openTabs;
+    if (tabs.isEmpty) return const SizedBox.shrink();
+
+    void reorder(int from, int to) {
+      setState(() => movePage(tabs[from], tabs[to]));
+      queueSave();
+    }
+
+    if (desktopWebTabs) {
+      final gutter = StudioStyle.pageGutter(context);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1350),
+            child: DesktopWorkspaceTabs(
+              tabs: tabs,
+              activeId: work.id,
+              onOpen: (page) => run(() async => openDraft(page.id)),
+              onClose: busy
+                  ? null
+                  : (page) => setState(() => closeWorkspacePage(page)),
+              onReorder: reorder,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (tabs.length < 2) return const SizedBox.shrink();
+    return SizedBox(
+      height: 52,
       child: ReorderableListView.builder(
-        padding: desktopWeb
-            ? const EdgeInsets.only(bottom: 4)
-            : const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
         buildDefaultDragHandles: false,
         scrollDirection: Axis.horizontal,
         itemCount: tabs.length,
-        onReorderItem: (from, to) {
-          setState(() => movePage(tabs[from], tabs[to]));
-          queueSave();
-        },
+        onReorderItem: reorder,
         itemBuilder: (c, i) {
           final p = tabs[i];
           final active = p == work;
           return Padding(
             key: ValueKey(p.id),
-            padding: EdgeInsets.only(right: desktopWeb ? 8 : 6),
+            padding: const EdgeInsets.only(right: 6),
             child: SizedBox(
               width: 166,
               child: ReorderableDelayedDragStartListener(
                 index: i,
-                child: Semantics(
-                  selected: desktopWeb ? active : null,
-                  child: OutlinedButton(
-                    style: desktopWeb
-                        ? OutlinedButton.styleFrom(
-                            backgroundColor: active ? _lime : StudioStyle.lilac,
-                            foregroundColor: StudioStyle.ink,
-                            elevation: 1,
-                            shadowColor: StudioStyle.sheetShadow,
-                            side: BorderSide.none,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          )
-                        : OutlinedButton.styleFrom(
-                            backgroundColor: active ? _lime : null,
-                          ),
-                    onPressed: () => run(() async => openDraft(p.id)),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (p.pinned) const Icon(Icons.push_pin, size: 14),
-                          Text(p.title),
-                        ],
-                      ),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: active ? _lime : null,
+                  ),
+                  onPressed: () => run(() async => openDraft(p.id)),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (p.pinned) const Icon(Icons.push_pin, size: 14),
+                        Text(p.title),
+                      ],
                     ),
                   ),
                 ),
@@ -1195,22 +1445,6 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
             ),
           );
         },
-      ),
-    );
-    if (!desktopWeb) return strip;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        StudioStyle.pageGutter(context),
-        16,
-        StudioStyle.pageGutter(context),
-        0,
-      ),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1350),
-          child: strip,
-        ),
       ),
     );
   }
@@ -1568,14 +1802,24 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
             if (f.loaded) f.id: f.aspect,
         },
         fixedOutput: w.analysisOutput || w.toolId == 'color-adjust',
+        preferredOutput: w.toolId == 'white' && operation == 'generate'
+            ? w.params[whitePreferredOutputKey] as Json?
+            : null,
         discoverCount:
             spec['toolId'] == 'photo' ||
             !toolChapters.containsKey(spec['toolId']),
         price: price,
       );
-      if (order == null || !mounted) return;
+      if (order == null || !mounted || !pages.contains(w)) return;
       if (w.toolId == 'production' && w.source != productionSource) return;
       spec = order.spec;
+      if (spec['outputSettings'] case final Map output
+          when w.toolId == 'white' && operation == 'generate') {
+        w.params[whitePreferredOutputKey] = {
+          'resolution': output['resolution'],
+          'aspectRatio': output['aspectRatio'],
+        };
+      }
       final q = order.quote;
       w.markEdited();
       pending[w.id] = PendingSubmission(spec, q, files)
@@ -1585,11 +1829,42 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     final intent = pending[w.id];
     if (intent == null) return;
     if (widget.api.signedIn && intent.jobId == null) {
-      queueSave();
-      await flushSave();
+      var recoverableOnDevice = false;
+      if (deviceJournal != null) {
+        try {
+          final sourceFiles = records(intent.spec['inputs'])
+              .map((input) => intent.files[input['inputId']])
+              .whereType<WorkImage>();
+          await persistDeviceFiles(sourceFiles);
+          if (!mounted || !identical(pending[w.id], intent)) return;
+          final stored = readDeviceSubmission(w.id);
+          if (stored != null && stored['quoteId'] != intent.quote['id']) {
+            pending.remove(w.id);
+            throw const WorkInputIssue(
+              '此工作页已有另一笔待确认的提交，请重新打开页面后继续',
+              WorkInputTarget.field, '', '重新打开工作页',
+            );
+          }
+          final checkpoint = WorkspaceSnapshot.capture([w], 0, {}, pending, jobLimit: 0);
+          deviceJournal!.saveSubmission(w.id, jsonEncode({
+            'quoteId': intent.quote['id'], 'draft': checkpoint.draft,
+          }));
+          writeDeviceDraft(currentSnapshot(), storeFiles: false);
+          recoverableOnDevice = true;
+        } on WorkInputIssue {
+          rethrow;
+        } catch (_) {
+          deviceSyncError = '此设备无法暂存本次提交，请等待云端同步完成。';
+        }
+      }
       if (!mounted || !identical(pending[w.id], intent)) return;
-      if (!cloudReady || syncError.isNotEmpty) {
-        throw const FormatException('请先同步工作页，再继续提交任务');
+      queueSave();
+      if (!recoverableOnDevice) {
+        await flushSave();
+        if (!mounted || !identical(pending[w.id], intent)) return;
+        if (!cloudReady || syncError.isNotEmpty) {
+          throw const FormatException('此设备暂存不可用且云端未保存本次提交，请重试同步');
+        }
       }
     }
     String id;
@@ -1597,24 +1872,30 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       id = await intent.start(widget.api);
     } on ApiFailure catch (e) {
       if (identical(pending[w.id], intent) &&
-          intent.jobId == null &&
-          [
+          (e.code == 'INVALID_JOB_IMAGE' || intent.jobId == null && [
             'QUOTE_INVALID',
             'QUOTE_POLICY_CHANGED',
             'QUOTE_MISMATCH',
             'INSUFFICIENT_CREDITS',
             'PRICE_UNAVAILABLE',
-          ].contains(e.code)) {
-        pending.remove(w.id);
+            'JOB_ATTEMPT_CAPACITY',
+            'LOOKBOOK_MASTER_UNAVAILABLE',
+            'FOLLOW_UP_UNAVAILABLE',
+            'FOLLOW_UP_MISMATCH',
+            'FOLLOW_UP_SOURCE_REQUIRED',
+          ].contains(e.code))) {
+        clearPendingSubmission(w.id);
       }
       rethrow;
     }
     if (!mounted || !identical(pending[w.id], intent)) return;
     setState(() {
-      pending.remove(w.id);
+      clearPendingSubmission(w.id);
       (jobs[w.id] ??= []).insert(0, {
         'id': id,
+        'quoteId': intent.quote['id'],
         'status': 'queued',
+        if (intent.queue != null) 'queue': intent.queue,
         'items': [],
         if (records(intent.spec['inputs']).firstOrNull case final input?)
           'before': intent.files[input['inputId']],
@@ -1782,6 +2063,8 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       final editable = data is Map
           ? Map<String, dynamic>.from(jsonDecode(jsonEncode(data)))
           : null;
+      final productionRecognitionFields = <String>{};
+      final productionBaseline = Json.from(j['productionBaseline'] ?? {});
       final accept = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
@@ -1791,7 +2074,13 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
             child: SingleChildScrollView(
               child: editable == null
                   ? SelectableText(data.toString())
-                  : AnalysisReview(work.toolId, editable),
+                  : AnalysisReview(
+                      work.toolId,
+                      editable,
+                      productionWork: work.toolId == 'production' ? work : null,
+                      productionBaseline: productionBaseline,
+                      productionFields: productionRecognitionFields,
+                    ),
             ),
           ),
           actions: [
@@ -1842,8 +2131,9 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           applyProductionFacts(
             work,
             editable,
-            Json.from(j['productionBaseline'] ?? {}),
+            productionBaseline,
             catalog!.easePresets,
+            acceptedFields: productionRecognitionFields,
           );
         } else if (work.toolId == 'elements' && data is Map) {
           await applySuggestion(data);
@@ -2046,7 +2336,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         signedIn: widget.api.signedIn,
         onRetry: readOverview,
         unavailable:
-            !available && (overviewUnavailable || syncError.isNotEmpty),
+            !available && (overviewUnavailable || workspaceSyncNotice.isNotEmpty),
         onNew: busy || (directory != null && directory!.defaultTool == null)
             ? null
             : newFromHome,
@@ -2103,8 +2393,8 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                         await chooseTool(id, newPage: true);
                     }),
             ),
-            if (syncError.isNotEmpty)
-              TextButton(onPressed: retrySync, child: Text(syncError)),
+            if (workspaceSyncNotice.isNotEmpty)
+              TextButton(onPressed: retrySync, child: Text(workspaceSyncNotice)),
           ],
         ),
       );
@@ -2113,7 +2403,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       final page = work;
       return Column(
         children: [
-          if (openTabs.length > 1) workspaceTabs(),
+          if (openTabs.length > 1 || desktopWebTabs) workspaceTabs(),
           Expanded(
             child: Center(
               child: FutureBuilder<void>(
@@ -2196,64 +2486,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                         constraints: const BoxConstraints(maxWidth: 1350),
                         child: section == 1
                             ? catalogView()
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (work.params.containsKey('_keepDetails'))
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 12,
-                                      ),
-                                      child: StudioPanel(
-                                        child: ListTile(
-                                          title: const Text('主方案保留要求'),
-                                          subtitle: Text(
-                                            (work.params['_keepDetails']
-                                                        as String)
-                                                    .isEmpty
-                                                ? '添加需要保留的领型、门襟等细节'
-                                                : work.params['_keepDetails'],
-                                          ),
-                                          trailing: const Icon(
-                                            Icons.edit_outlined,
-                                          ),
-                                          onTap: () async {
-                                            final page = work;
-                                            final result = await collectFields(
-                                              context,
-                                              '编辑保留要求',
-                                              [
-                                                InputSpec(
-                                                  'keep',
-                                                  '需要保留的细节',
-                                                  initial: page
-                                                      .params['_keepDetails'],
-                                                  optional: true,
-                                                  multiline: true,
-                                                ),
-                                              ],
-                                            );
-                                            if (result == null || !mounted)
-                                              return;
-                                            final text = result['keep']!.trim();
-                                            if (text.length > 600) {
-                                              announce(context, '保留要求最多 600 字');
-                                              return;
-                                            }
-                                            setState(() {
-                                              page.params['_keepDetails'] =
-                                                  text;
-                                              page.markEdited();
-                                              revision++;
-                                            });
-                                            queueSave();
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                  editor(mobile, c.maxWidth),
-                                ],
-                              ),
+                            : editor(mobile, c.maxWidth),
                       ),
                     ),
                   ),
@@ -2741,8 +2974,47 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     );
   }
 
+  Widget keepDetailsCard(WorkDraft page) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: StudioPanel(
+      child: ListTile(
+        title: const Text('主方案保留要求'),
+        subtitle: Text(
+          (page.params['_keepDetails'] as String).isEmpty
+              ? '添加需要保留的领型、门襟等细节'
+              : page.params['_keepDetails'],
+        ),
+        trailing: const Icon(Icons.edit_outlined),
+        onTap: () async {
+          final result = await collectFields(context, '编辑保留要求', [
+            InputSpec(
+              'keep',
+              '需要保留的细节',
+              initial: page.params['_keepDetails'],
+              optional: true,
+              multiline: true,
+            ),
+          ]);
+          if (result == null || !mounted) return;
+          final text = result['keep']!.trim();
+          if (text.length > 600) {
+            announce(context, '保留要求最多 600 字');
+            return;
+          }
+          setState(() {
+            page.params['_keepDetails'] = text;
+            page.markEdited();
+            revision++;
+          });
+          queueSave();
+        },
+      ),
+    ),
+  );
+
   Widget editor(bool mobile, double width) {
     final w = work, tool = w.toolId;
+    final desktopColumns = desktopWebTabs && width >= 930;
     if (inputNavigation?.draftId != w.id) {
       final previous = inputNavigation;
       inputNavigation = WorkInputNavigation(w.id);
@@ -2759,6 +3031,10 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         w.params.containsKey('bodyShape') &&
         w.params.containsKey('modelMode');
     final controlsFirst = w.usesSketchGarment || tool == 'single-design';
+    final optionInputs = {
+      if (tool == 'scene-swap') 'scene': 'background',
+      if (tool == 'pattern-transfer') 'style': 'styleReference',
+    };
     final fittingExtras = fitting
         ? w.slots
               .where(
@@ -2770,6 +3046,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     final singleSlots = w.slots.where(
       (slot) =>
           slot['multiple'] != true &&
+          !optionInputs.containsValue(slot['id']) &&
           (!fitting || slot['id'] == w.primaryRole) &&
           !(w.usesSketchGarment &&
               slot['id'] == 'model' &&
@@ -2813,6 +3090,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       (s) =>
           s['multiple'] == true &&
           !fitting &&
+          !(tool == 'pose-variants' && s['id'] == 'poseReference') &&
           ![
             'detailReferences',
             'elementReferenceImage',
@@ -2820,6 +3098,30 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ].contains(s['id']),
     );
     final hasDetails = w.slots.any((s) => s['id'] == 'detailReferences');
+    List<Widget> sketchRecognition() => [
+      button(
+        '分析当前图片',
+        Icons.document_scanner_outlined,
+        busy || activeJob(w) ? null : () => run(() => quote('analyze')),
+      ),
+      for (final job
+          in (jobs[w.id] ?? <Json>[])
+              .where(
+                (job) =>
+                    job['spec']?['operation'] == 'analyze' &&
+                    job['status'] == 'succeeded' &&
+                    sameSketch(w, job),
+              )
+              .take(1))
+        if (records(job['items']).isNotEmpty)
+          button(
+            w.usesSketchGarment && sketchConfirmed(w)
+                ? '已确认结构 · 查看'
+                : '查看并确认识别',
+            Icons.fact_check_outlined,
+            () => run(() => result(job, records(job['items']).first)),
+          ),
+    ];
     final inputs = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2875,31 +3177,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                                       changed();
                                     },
                             ),
-                            button(
-                              '分析当前图片',
-                              Icons.document_scanner_outlined,
-                              busy || activeJob(w)
-                                  ? null
-                                  : () => run(() => quote('analyze')),
-                            ),
-                            for (final j
-                                in (jobs[w.id] ?? <Json>[])
-                                    .where(
-                                      (j) =>
-                                          j['spec']?['operation'] ==
-                                              'analyze' &&
-                                          j['status'] == 'succeeded' &&
-                                          sameSketch(w, j),
-                                    )
-                                    .take(1))
-                              if (records(j['items']).isNotEmpty)
-                                button(
-                                  sketchConfirmed(w) ? '已确认结构 · 查看' : '查看并确认识别',
-                                  Icons.fact_check_outlined,
-                                  () => run(
-                                    () => result(j, records(j['items']).first),
-                                  ),
-                                ),
+                            if (!desktopColumns) ...sketchRecognition(),
                           ],
                         ],
                       ),
@@ -3018,78 +3296,111 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         ],
       ],
     );
-    final controls = Column(
+    Widget elementControls({
+      Widget Function(Widget editor, Widget submission, Widget assistant)?
+      arrange,
+    }) => ElementsStudioControls(
+      work: w,
+      jobs: jobs[w.id] ?? [],
+      busy: busy || activeJob(w),
+      changed: changed,
+      submit: (op) => run(() => quote(op)),
+      primaryControls: (submit) => execution(submitAction: submit),
+      arrange: arrange,
+      useVersion: useVersion,
+      pickReference: pickSlotImage,
+      referenceAnnotationKey: inputLinks.elements,
+      instructionFocus: inputLinks.field('inputText'),
+      addReferencesFromDevice: () => add('elementReferenceImage', true),
+      addReferencesFromCloud: () => addCloud('elementReferenceImage', true),
+      dropReferences: (files) =>
+          receiveDrop(files, 'elementReferenceImage', true),
+      previewVersion: result,
+    );
+
+    Widget controls({Widget? elementEditor}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (tool == 'inspiration') inspirationControls(w),
         if (tool == 'single-design') ...[
-          SingleDesignControls(
-            key: ValueKey(w.id),
-            work: w,
-            api: widget.api,
-            changed: changed,
-            categoryFocus: inputLinks.field('category'),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'text', label: Text('文字生成')),
+              ButtonSegment(value: 'sketch', label: Text('草图生成')),
+            ],
+            selected: {w.usesSingleDesignSketch ? 'sketch' : 'text'},
+            onSelectionChanged: busy || pending.containsKey(w.id)
+                ? null
+                : (values) {
+                    FocusScope.of(context).unfocus();
+                    w.selectSingleDesignSource(values.single);
+                    changed();
+                  },
           ),
           const SizedBox(height: StudioStyle.itemGap),
-          chapter('手绘草图', [
-            if (w.source == null && w.slots.isNotEmpty)
-              compactSlot(w, {...w.slots.first, 'label': '导入已有草图'}),
-            if (w.source case final source? when source.loaded)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.memory(
-                    source.file.bytes,
-                    width: 72,
-                    height: 96,
-                    fit: StudioStyle.thumbnailFit,
-                  ),
-                ),
-              ),
-            WorkbenchActions(
-              children: [
-                button(
-                  w.source == null ? '绘制草图（选填）' : '编辑草图',
-                  Icons.draw_outlined,
-                  busy
-                      ? null
-                      : () => run(() async {
-                          if (await editSingleSketch(
-                                context,
-                                w,
-                                pickImage,
-                                pickImages: () async {
-                                  final files = await openFiles(
-                                    acceptedTypeGroups: [imageGroup],
-                                  );
-                                  return [
-                                    for (final file in files)
-                                      await readFile(file),
-                                  ];
-                                },
-                              ) &&
-                              mounted &&
-                              work == w)
-                            changed();
-                        }),
-                ),
-                if (w.source != null)
+          if (w.usesSingleDesignSketch)
+            chapter('手绘草图', [
+              if (w.slots.isNotEmpty)
+                compactSlot(w, {
+                  ...w.slots.first,
+                  'label': w.source == null ? '导入已有草图' : '当前草图',
+                }),
+              WorkbenchActions(
+                children: [
                   button(
-                    '移除草图',
-                    Icons.delete_outline,
+                    w.source == null ? '绘制草图' : '编辑草图',
+                    Icons.draw_outlined,
                     busy
                         ? null
-                        : () {
-                            w.files.remove('sketch');
-                            w.files.remove('_singleSketchAssets');
-                            w.params.remove('_singleSketchDocument');
-                            changed();
-                          },
+                        : () => run(() async {
+                            if (await editSingleSketch(
+                                  context,
+                                  w,
+                                  pickImage,
+                                  pickImages: () async {
+                                    final files = await openFiles(
+                                      acceptedTypeGroups: [imageGroup],
+                                    );
+                                    return [
+                                      for (final file in files)
+                                        await readFile(file),
+                                    ];
+                                  },
+                                ) &&
+                                mounted &&
+                                work == w)
+                              changed();
+                          }),
                   ),
-              ],
+                ],
+              ),
+              TextFormField(
+                key: ValueKey((w.id, 'single-design-sketch-prompt')),
+                initialValue: w.singleDesignSketchPrompt,
+                enabled: !busy,
+                minLines: 3,
+                maxLines: 8,
+                maxLength: records(w.tool['fields'])
+                    .firstWhere((f) => f['id'] == 'creativePrompt')['maxLength'] as int?,
+                decoration: const InputDecoration(
+                  labelText: '草图补充要求（选填）',
+                  hintText: '例如用米白亚麻，领口改成浅 V 领',
+                ),
+                onChanged: (value) {
+                  w.singleDesignSketchPrompt = value;
+                  changed();
+                },
+              ),
+            ])
+          else
+            SingleDesignControls(
+              key: ValueKey(w.id),
+              work: w,
+              api: widget.api,
+              changed: changed,
+              categoryFocus: inputLinks.field('category'),
+              descriptionFocus: inputLinks.field('creativePrompt'),
             ),
-          ]),
           const SizedBox(height: StudioStyle.groupGap),
         ],
         if (annotate && !integratedLocal && width >= 930) regionRows,
@@ -3110,6 +3421,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                 toolChapters.containsKey(tool) && modes.isNotEmpty) &&
             tool != 'outfit' &&
             tool != 'recolor' &&
+            tool != 'single-design' &&
             !w.usesSketchGarment)
           chapter(
             tool == 'production'
@@ -3177,26 +3489,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                 ],
               ),
             ]),
-          StudioPanel(
-            child: ElementsStudioControls(
-              work: w,
-              jobs: jobs[w.id] ?? [],
-              busy: busy || activeJob(w),
-              changed: changed,
-              submit: (op) => run(() => quote(op)),
-              primaryControls: (submit) => execution(submitAction: submit),
-              useVersion: useVersion,
-              pickReference: pickSlotImage,
-              referenceAnnotationKey: inputLinks.elements,
-              instructionFocus: inputLinks.field('inputText'),
-              addReferencesFromDevice: () => add('elementReferenceImage', true),
-              addReferencesFromCloud: () =>
-                  addCloud('elementReferenceImage', true),
-              dropReferences: (files) =>
-                  receiveDrop(files, 'elementReferenceImage', true),
-              previewVersion: result,
-            ),
-          ),
+          StudioPanel(child: elementEditor ?? elementControls()),
         ],
         if (tool == 'recolor')
           StudioPanel(
@@ -3227,8 +3520,40 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
               enabled: !busy && !pending.containsKey(w.id),
             ),
           ]),
+        if (tool == 'pose-variants')
+          chapter('动作来源', [
+            WorkbenchActions(
+              maxColumns: 2,
+              children: [
+                for (final (source, label) in [
+                  ('reference', '参考姿势'),
+                  ('text', '动作描述'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: w.usesTextPose == (source == 'text'),
+                    onSelected: busy ? null : (_) {
+                      w.params['_poseRequestSource'] = source;
+                      changed();
+                    },
+                  ),
+              ],
+            ),
+            if (w.usesTextPose)
+              parameter('creativePrompt')
+            else ...[
+              Text(
+                w.hasPoseReference
+                    ? '以选中的参考为准，沿用原片模特、服装和拍摄环境。'
+                    : '可上传姿势图或从姿势库选择。留空时自动安排动作。',
+              ),
+              for (final slot in w.slots.where((s) => s['id'] == 'poseReference'))
+                multipleInput(slot),
+              posePicker(w),
+            ],
+          ]),
         for (final group in chaptersFor(w))
-          if (!const {'single-design', 'inspiration'}.contains(tool) &&
+          if (!const {'single-design', 'inspiration', 'pose-variants'}.contains(tool) &&
               !w.usesSketchGarment &&
               group.fields.any((id) => w.showField(id)))
             fieldChapter(w, group, [
@@ -3263,7 +3588,26 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                   ),
                 ),
               if (tool == 'white' && group.title == '立体重塑与背景')
-                const Text('3D 廓形重塑始终开启。亮度可在结果预览中调整。'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () => run(() async {
+                            if (await manageWhitePreset(
+                                  context,
+                                  widget.api,
+                                  w,
+                                ) &&
+                                mounted &&
+                                work == w) {
+                              changed();
+                            }
+                          }),
+                    icon: const Icon(Icons.bookmark_outline),
+                    label: const Text('常用商品图设置'),
+                  ),
+                ),
               if (tool == 'tryon' &&
                   group.title == '小样尺寸与取样' &&
                   w.files['swatch']?.firstOrNull != null)
@@ -3290,7 +3634,12 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                         w.params['swatchMeasurement']?['imageId'] != null &&
                         w.params['swatchMeasurement']?['imageId'] ==
                             w.files['swatch']?.firstOrNull?.id))
-                  parameter(id),
+                  ...[
+                    parameter(id),
+                    if (optionInputs[id] case final String role)
+                      for (final slot in w.slots.where((s) => s['id'] == role))
+                        compactSlot(w, slot),
+                  ],
               if (fitting && group.fields.contains('modelMode'))
                 for (final slot in w.slots.where(
                   (slot) => slot['id'] == 'model',
@@ -3298,6 +3647,12 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                   compactSlot(w, slot),
               if (integratedLocal &&
                   group.fields.contains('creativePrompt')) ...[
+                Text(switch ((w.files['mask']?.isNotEmpty ?? false, w.selections.isNotEmpty)) {
+                  (true, true) => '本次以蒙版白区为修改范围，框选说明仅在白区内生效。',
+                  (true, false) => '本次只修改蒙版白区，其他区域保持原样。',
+                  (false, true) => '本次只修改 ${w.selections.length} 个框选区域。',
+                  (false, false) => '可框选区域、添加蒙版，或在部位选项中指定修改范围。',
+                }),
                 regionRows,
                 if (w.slots.any((s) => s['id'] == 'partReferences'))
                   annotationInput('partReferences'),
@@ -3321,32 +3676,8 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                       ? '已确认当前输入的结构识别，可在生成时复用。'
                       : '直接生成会识别两张输入图。也可先分析，核对并修改识别结果。',
                 ),
-                WorkbenchActions(
-                  children: [
-                    button(
-                      '分析当前图片',
-                      Icons.document_scanner_outlined,
-                      busy || activeJob(w)
-                          ? null
-                          : () => run(() => quote('analyze')),
-                    ),
-                    for (final j
-                        in (jobs[w.id] ?? <Json>[])
-                            .where(
-                              (j) =>
-                                  j['spec']?['operation'] == 'analyze' &&
-                                  j['status'] == 'succeeded' &&
-                                  sameSketch(w, j),
-                            )
-                            .take(1))
-                      if (records(j['items']).isNotEmpty)
-                        button(
-                          '查看并确认识别',
-                          Icons.fact_check_outlined,
-                          () => run(() => result(j, records(j['items']).first)),
-                        ),
-                  ],
-                ),
+                if (!desktopColumns)
+                  WorkbenchActions(children: sketchRecognition()),
               ],
             ]),
         if (tool == 'batch-tryon')
@@ -3376,7 +3707,10 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                     }),
             ),
           ),
-        if (!mobile && tool != 'elements' && tool != 'production')
+        if (!mobile &&
+            !desktopColumns &&
+            tool != 'elements' &&
+            tool != 'production')
           chapter('提交生成', [execution()]),
       ],
     );
@@ -3384,7 +3718,12 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       key: resultAnchor,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (w.usesSketchGarment && w.source != null) ...[
+        if (w.usesSketchGarment &&
+            w.source != null &&
+            (!desktopColumns ||
+                records(
+                  sketchGarmentPreviewJob(w, jobs[w.id] ?? const [])?['items'],
+                ).any(hasResultImage))) ...[
           SketchGarmentPreview(
             key: ValueKey((w.id, w.source?.id)),
             work: w,
@@ -3397,7 +3736,9 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ),
           const SizedBox(height: StudioStyle.groupGap),
         ],
-        if (!w.usesSketchGarment || (jobs[w.id] ?? []).isNotEmpty)
+        if (desktopColumns ||
+            !w.usesSketchGarment ||
+            (jobs[w.id] ?? []).isNotEmpty)
           StudioPanel(child: originalResultsCanvas()),
       ],
     );
@@ -3420,6 +3761,13 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(width: 8),
+        if (ToolUsageExample.supports(tool))
+          ToolUsageExample(
+            api: widget.api,
+            toolId: tool,
+            toolName: toolName,
+            cover: w.tool['cover'] as String?,
+          ),
         IconButton(
           tooltip: '全部工具',
           icon: const Icon(Icons.grid_view_outlined),
@@ -3439,14 +3787,175 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ),
       ],
     );
+    List<Widget> productionEditing() => [
+      chapter(toolInputs['production']!, [
+        if (w.source == null)
+          const Text('上传正面款式图，先做打样用的板单。需要下单时，再填写各颜色和尺码的件数。'),
+        for (final slot in singleSlots.where((s) => s['id'] == w.primaryRole))
+          compactSlot(w, slot),
+        if (w.source != null) ...[
+          for (final id in ['category', 'sizes']) parameter(id),
+        ],
+      ]),
+      OptionSection(
+        title: '款名与版型',
+        summary: [
+          for (final id in ['name', 'fit', 'length', 'sleeve']) w.params[id],
+        ].whereType<String>().where((v) => v.trim().isNotEmpty).join(' · '),
+        childSpacing: StudioStyle.groupGap,
+        children: [
+          for (final id in ['name', 'fit', 'length', 'sleeve']) parameter(id),
+        ],
+      ),
+      OptionSection(
+        title: '面料与工艺',
+        childSpacing: StudioStyle.groupGap,
+        children: [
+          for (final id in ['material', 'craft', 'notes']) parameter(id),
+        ],
+      ),
+      OptionSection(
+        title: desktopColumns ? '补充资料' : '补充资料与识图',
+        childSpacing: StudioStyle.groupGap,
+        children: [
+          for (final slot in singleSlots.where((s) => s['id'] != w.primaryRole))
+            compactSlot(w, slot),
+          annotationInput('_productionDetails'),
+          if (!desktopColumns && w.source != null) execution(),
+          if (!desktopColumns && (jobs[w.id] ?? []).isNotEmpty)
+            originalResultsCanvas(),
+        ],
+      ),
+      if (w.source != null) ...[
+        OptionSection(
+          title: '调整尺码依据',
+          childSpacing: StudioStyle.itemGap,
+          children: [
+            for (final id in [
+              'chartId',
+              'referenceHeight',
+              'bustEase',
+              'waistEase',
+              'hipEase',
+              'shoulderEase',
+            ])
+              parameter(id),
+            WorkbenchActions(
+              children: [
+                button(
+                  '载入尺码模板',
+                  Icons.folder_open_outlined,
+                  () => run(() => productionTemplate(false)),
+                ),
+                button(
+                  '保存尺码模板',
+                  Icons.save_outlined,
+                  () => run(() => productionTemplate(true)),
+                ),
+              ],
+            ),
+          ],
+        ),
+        OptionSection(
+          title: '下单资料',
+          summary: '生成生产单时需填写款号、客户和颜色',
+          childSpacing: StudioStyle.itemGap,
+          children: [
+            for (final id in ['code', 'customer', 'colors', 'contact'])
+              parameter(id),
+          ],
+        ),
+      ],
+    ];
+    Widget productionDocument({
+      Widget Function(List<Widget> editing, Widget documents)? arrange,
+    }) => ProductionDocument(
+      widget.api,
+      w,
+      changed,
+      key: ValueKey((w.id, w.source!.id)),
+      arrange: arrange,
+    );
+
+    final keepDetails = w.params.containsKey('_keepDetails');
+    Widget desktopBody() {
+      if (tool == 'production') {
+        Widget productionColumns(List<Widget> reviewFields, Widget documents) =>
+            DesktopToolColumns(
+              editing: [
+                if (keepDetails) keepDetailsCard(w),
+                ...productionEditing(),
+                if (reviewFields.isNotEmpty) chapter('核对生产资料', reviewFields),
+              ],
+              generation: [
+                Column(
+                  key: resultAnchor,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (w.source != null)
+                      chapter('制单', [documents])
+                    else
+                      const StudioPanel(child: Text('上传款式图后可生成板单和生产单。')),
+                    if (w.source != null || (jobs[w.id] ?? []).isNotEmpty)
+                      chapter('辅助识图', [
+                        if (w.source != null) execution(),
+                        if ((jobs[w.id] ?? []).isNotEmpty)
+                          originalResultsCanvas(),
+                      ]),
+                  ],
+                ),
+              ],
+            );
+        return w.source == null
+            ? productionColumns(const [], const SizedBox.shrink())
+            : productionDocument(arrange: productionColumns);
+      }
+      final editorInputs = <Widget>[
+        if (keepDetails) keepDetailsCard(w),
+        if (tool != 'single-design' && w.slots.isNotEmpty) inputs,
+      ];
+      if (tool == 'elements') {
+        return elementControls(
+          arrange: (editor, submission, assistant) => DesktopToolColumns(
+            editing: [
+              ...editorInputs,
+              controls(elementEditor: editor),
+            ],
+            generation: [
+              chapter('提交生成', [submission]),
+              output,
+              StudioPanel(child: assistant),
+            ],
+          ),
+        );
+      }
+      return DesktopToolColumns(
+        editing: [...editorInputs, controls()],
+        generation: [
+          chapter('提交生成', [execution()]),
+          output,
+          if (tool == 'sketch' &&
+              (w.usesSketchGarment
+                  ? w.source != null && (w.files['reference'] ?? []).isNotEmpty
+                  : chaptersFor(w).any(
+                      (group) =>
+                          group.title == '识别与确认' &&
+                          group.fields.any(w.showField),
+                    )))
+            chapter('辅助识别', [WorkbenchActions(children: sketchRecognition())]),
+        ],
+      );
+    }
+
     final page = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (syncError.isNotEmpty)
+        if (!desktopColumns && keepDetails) keepDetailsCard(w),
+        if (workspaceSyncNotice.isNotEmpty)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.cloud_off_outlined),
-            title: Text(syncError),
+            title: Text(workspaceSyncNotice),
             trailing: TextButton(
               onPressed: () => run(retrySync),
               child: const Text('重试'),
@@ -3454,105 +3963,18 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ),
         header,
         const SizedBox(height: StudioStyle.itemGap),
-        if (tool == 'production') ...[
-          chapter(toolInputs['production']!, [
-            if (w.source == null)
-              const Text('上传正面款式图，先做打样用的板单。需要下单时，再填写各颜色和尺码的件数。'),
-            for (final slot in singleSlots.where(
-              (s) => s['id'] == w.primaryRole,
-            ))
-              compactSlot(w, slot),
-            if (w.source != null) ...[
-              for (final id in ['category', 'sizes']) parameter(id),
-            ],
-          ]),
-          OptionSection(
-            title: '款名与版型',
-            summary: [
-              for (final id in ['name', 'fit', 'length', 'sleeve'])
-                w.params[id],
-            ].whereType<String>().where((v) => v.trim().isNotEmpty).join(' · '),
-            childSpacing: StudioStyle.groupGap,
-            children: [
-              for (final id in ['name', 'fit', 'length', 'sleeve'])
-                parameter(id),
-            ],
-          ),
-          OptionSection(
-            title: '面料与工艺',
-            childSpacing: StudioStyle.groupGap,
-            children: [
-              for (final id in ['material', 'craft', 'notes']) parameter(id),
-            ],
-          ),
-          OptionSection(
-            title: '补充资料与识图',
-            childSpacing: StudioStyle.groupGap,
-            children: [
-              for (final slot in singleSlots.where(
-                (s) => s['id'] != w.primaryRole,
-              ))
-                compactSlot(w, slot),
-              annotationInput('_productionDetails'),
-              if (w.source != null) execution(),
-              if ((jobs[w.id] ?? []).isNotEmpty) originalResultsCanvas(),
-            ],
-          ),
-          if (w.source != null) ...[
-            OptionSection(
-              title: '调整尺码依据',
-              childSpacing: StudioStyle.itemGap,
-              children: [
-                for (final id in [
-                  'chartId',
-                  'referenceHeight',
-                  'bustEase',
-                  'waistEase',
-                  'hipEase',
-                  'shoulderEase',
-                ])
-                  parameter(id),
-                WorkbenchActions(
-                  children: [
-                    button(
-                      '载入尺码模板',
-                      Icons.folder_open_outlined,
-                      () => run(() => productionTemplate(false)),
-                    ),
-                    button(
-                      '保存尺码模板',
-                      Icons.save_outlined,
-                      () => run(() => productionTemplate(true)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            OptionSection(
-              title: '下单资料',
-              summary: '生成生产单时需填写款号、客户和颜色',
-              childSpacing: StudioStyle.itemGap,
-              children: [
-                for (final id in ['code', 'customer', 'colors', 'contact'])
-                  parameter(id),
-              ],
-            ),
-          ],
+        if (desktopColumns)
+          desktopBody()
+        else if (tool == 'production') ...[
+          ...productionEditing(),
           if (w.source != null)
             Container(
               key: resultAnchor,
-              child: chapter('制单', [
-                ProductionDocument(
-                  widget.api,
-                  w,
-                  changed,
-                  key: ValueKey((w.id, w.source!.id)),
-                ),
-              ]),
+              child: chapter('制单', [productionDocument()]),
             ),
         ] else if (width < 930) ...[
           if (tool != 'single-design') ...[inputs, const SizedBox(height: 24)],
-          controls,
+          controls(),
           output,
         ] else
           Row(
@@ -3567,12 +3989,12 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
                       inputs,
                       const SizedBox(height: 24),
                     ],
-                    controlsFirst ? controls : output,
+                    controlsFirst ? controls() : output,
                   ],
                 ),
               ),
               const SizedBox(width: 24),
-              Expanded(flex: 9, child: controlsFirst ? output : controls),
+              Expanded(flex: 9, child: controlsFirst ? output : controls()),
             ],
           ),
         const SizedBox(height: 8),
@@ -4051,12 +4473,28 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
               .map((page) => page.params[key])
               .whereType<Map>()
               .firstOrNull;
-      final origin = sourceJob ?? (file.galleryId == null ? null :
-          jobs.values.expand((group) => group).where((job) =>
-            job['spec']?['toolId'] == 'swatch' &&
-            records(job['items']).any((item) => item['id'] == file.galleryId && !galleryImageRemoved(item))
-          ).firstOrNull);
-      measured = attachMeasuredSwatch(draft, image, measurements, sourceSpec: origin?['spec']);
+      final origin =
+          sourceJob ??
+          (file.galleryId == null
+              ? null
+              : jobs.values
+                    .expand((group) => group)
+                    .where(
+                      (job) =>
+                          job['spec']?['toolId'] == 'swatch' &&
+                          records(job['items']).any(
+                            (item) =>
+                                item['id'] == file.galleryId &&
+                                !galleryImageRemoved(item),
+                          ),
+                    )
+                    .firstOrNull);
+      measured = attachMeasuredSwatch(
+        draft,
+        image,
+        measurements,
+        sourceSpec: origin?['spec'],
+      );
     } else {
       routeResultInput(draft, destination.role, image);
     }
@@ -4551,8 +4989,67 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           ],
         ),
       );
-      if (label == null || !mounted) return;
-      w.params.addAll(Map<String, dynamic>.from(templates[label]));
+      if (label == null || !mounted || work != w) return;
+      final template = Json.from(templates[label]);
+      final changes = <String, dynamic>{
+        for (final k in keys)
+          if (template[k] != null && template[k] != w.params[k]) k: template[k],
+      };
+      final labels = <String, String>{
+        for (final field in records(w.tool['fields']))
+          field['id'] as String: field['label'] as String,
+      };
+      final overwrites = changes.keys.where(
+        (k) => w.params[k]?.toString().trim().isNotEmpty == true,
+      );
+      String templateValue(String key, Object? value) {
+        if (key != 'chartId') return '$value';
+        final chart = catalog?.sizeCharts[value];
+        return chart?['name']?.toString() ?? '$value';
+      }
+      if (overwrites.isNotEmpty) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('确认应用尺码模板'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: StudioStyle.itemGap,
+                children: [
+                  for (final k in overwrites)
+                    StudioListRow(
+                      child: ListTile(
+                        title: Text(labels[k] ?? k),
+                        subtitle: Text(
+                          '${templateValue(k, w.params[k])} → ${templateValue(k, changes[k])}',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              DialogButtons(children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('应用模板'),
+                ),
+              ]),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted || work != w) return;
+      }
+      if (changes.isEmpty) return;
+      w.params.addAll(changes);
+      markProductionManualFields(w, changes.keys);
+      unconfirmProduction(w);
     }
     w.markEdited();
     if (mounted) setState(() => revision++);
@@ -4996,7 +5493,9 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     } else {
       w.files[role]?.remove(image);
     }
+    if (w.usesSketchGarment) reconcileSketchReferenceRemoval(w, role);
     if (role == w.primaryRole) {
+      if (w.toolId == 'single-design') w.clearSingleSketchLayers();
       if (['region', 'local-redesign'].contains(w.toolId))
         w.files.remove('mask');
       w.selections = [];
@@ -5036,7 +5535,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       final intent = pending[w.id];
       if (intent != null && intent.files.values.any(removed)) {
         if (intent.jobId == null) {
-          pending.remove(w.id);
+          clearPendingSubmission(w.id);
         } else {
           intent.files.removeWhere((_, image) => removed(image));
         }
@@ -5056,7 +5555,7 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
     w.swatch = null;
     w.recipe = null;
     jobs.remove(w.id);
-    pending.remove(w.id);
+    clearPendingSubmission(w.id);
     revision++;
   }
 
@@ -5115,10 +5614,12 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
             ? const Icon(Icons.chevron_right)
             : multi && uploadCount > 0
             ? TextButton(
-                onPressed: busy ? null : () {
-                  w.params.remove('_preferLibraryPoses');
-                  changed();
-                },
+                onPressed: busy
+                    ? null
+                    : () {
+                        w.params.remove('_preferLibraryPoses');
+                        changed();
+                      },
                 child: const Text('用上传图'),
               )
             : IconButton(
@@ -5224,6 +5725,35 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         },
       );
     }
+    final brief = id == 'creativePrompt'
+        ? switch (w.toolId) {
+            'pose-variants' => ('动作描述', '例如身体微侧，一手整理袖口，重心移到后脚'),
+            'pattern-recolor' when w.params['paletteDirection'] == '自定义' =>
+              ('配色补充', '有色卡时用它指定主辅色；留空色卡也可用文字描述配色'),
+            'pattern-recolor' => ('配色补充', '说明预设色系内的主色、辅色与底色分配'),
+            'pattern-transfer' => ('风格细节', '补充当前风格的笔触、材质与留白'),
+            'scene-swap' when w.files['background']?.isNotEmpty == true &&
+                w.params['scene'] == '自定义' =>
+              ('场景补充', '说明背景图中的站位、透视与前后关系'),
+            'scene-swap' when w.params['scene'] == '自定义' =>
+              ('自定义场景', '例如服装展厅的浅木地板与米灰墙面'),
+            'scene-swap' => ('场景补充', '说明所选场景中的站位和前后关系'),
+            'hero-optimize' when (w.params['optimizations'] ?? '')
+                .toString().split(',').contains('场景展示') =>
+              ('展示要求', '例如浅灰石材背景，衣物边缘清晰，保持面料原色'),
+            'pattern-drape' when w.files['mask']?.isNotEmpty == true =>
+              ('贴花补充', '在蒙版白区内指定对花位置或衣褶贴合要求'),
+            'angle-display' => ('展示补充', '补充所选拍摄角度的裁切与构图'),
+            'relight' => ('打光补充', '说明如何呈现原肤色、纹理与衣物高光'),
+            'outpaint' => ('扩展区域要求', '描述新增区域，沿用原画面主体与透视'),
+            'lineart-extract' => ('线条细节', '补充当前提取范围内需要保留的衣片或缝线'),
+            'detail-page' when w.params['copyMode'] == '留白，后期排字' =>
+              ('视觉要求', '说明商品画面、背景、留白与构图'),
+            'local-redesign' || 'region' =>
+              ('部位与修改描述', '描述已指定范围内的改动，例如给左侧口袋加藏蓝嵌条'),
+            _ => null,
+          }
+        : null;
     final field = WorkField(
       {
         ...f,
@@ -5237,9 +5767,23 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
             (w.isModelFitting && id == 'modelMode'))
           'inlineChoices': true,
         if (w.tool['outputKind'] != null) 'searchable': true,
-        if (['region', 'local-redesign'].contains(w.toolId) &&
-            id == 'creativePrompt')
-          'label': '部位与修改描述',
+        if (brief != null) ...{'label': brief.$1, 'hint': brief.$2},
+        if (w.toolId == 'pattern-transfer' && id == 'style')
+          'options': {
+            ...?f['options'] as List?,
+            '跟随风格参考图',
+          }.toList(),
+        if (w.toolId == 'palette-extract' && id == 'samplingArea')
+          'optionLabels': {'包含整个画面': '包含当前画面'},
+        if (w.toolId == 'cutout' && id == 'colorHint') ...{
+          'label': '主体颜色提示',
+          'hint': w.params['maskMode'] == '保留背景'
+              ? '例如酒红色外套。该颜色用于识别要移除的主体'
+              : '例如酒红色外套。该颜色用于识别要保留的主体',
+        },
+        if (w.toolId == 'detail-page' && id.startsWith('screenBrief') &&
+            w.params['copyMode'] == '留白，后期排字')
+          'hint': '填写本屏的主视觉、取景和留白位置',
         if (w.toolId == 'production' && id == 'sizes') ...{
           'type': 'multiselect',
           'options': catalog!.sizeCharts[w.params['chartId']]['sizes'],
@@ -5263,6 +5807,36 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           }
           v = options.join(',');
         }
+        if (w.toolId == 'pattern-generate') {
+          final incompatible = switch (id) {
+            'texture' => [
+              ('写实', ['线稿', '单线白描']),
+            ],
+            'palette' => [
+              ('单色', ['双色撞色', '高饱和撞色', '白底彩花']),
+              ('低饱和莫兰迪', ['高饱和撞色']),
+            ],
+            'layout' => [
+              ('疏密紧凑', ['稀疏散点']),
+            ],
+            _ => <(String, List<String>)>[],
+          };
+          if (incompatible.isNotEmpty) {
+            final selected = <String>{};
+            for (final option in v.toString().split(',')) {
+              for (final (choice, alternatives) in incompatible) {
+                if (choice == option) selected.removeAll(alternatives);
+                if (alternatives.contains(option)) selected.remove(choice);
+              }
+              if (option.isNotEmpty) selected.add(option);
+            }
+            v = selected.join(',');
+          }
+        }
+        if (w.toolId == 'pattern-recolor' && id == 'paletteDirection')
+          w.params['_paletteSourceChosen'] = true;
+        if (w.toolId == 'pattern-transfer' && id == 'style')
+          w.params['_styleSourceChosen'] = true;
         w.params[id] = v;
         if (w.usesSketchGarment && id == 'presentation') {
           reconcileSketchPresentation(w);
@@ -5273,11 +5847,16 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
           w.params.remove('garmentColor');
         }
         if (w.toolId == 'production') {
+          markProductionManualFields(w, [id]);
           if (id == 'chartId')
             w.params['sizes'] = catalog!.sizeCharts[v]['base'];
           if (id == 'fit') {
             final ease = catalog!.easePresets[v] as Json;
-            for (final e in ease.entries) w.params['${e.key}Ease'] = e.value;
+            final manual = (w.params['_productionManualFields'] as List?) ?? [];
+            for (final e in ease.entries) {
+              final key = '${e.key}Ease';
+              if (!manual.contains(key)) w.params[key] = e.value;
+            }
             revision++;
           }
           unconfirmProduction(w);
@@ -5288,6 +5867,43 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
       expandMultiline: w.toolId == 'production',
       focusNode: inputLinks.field(id),
     );
+    final fieldNote = switch ((w.toolId, id)) {
+      ('hero-optimize', 'optimizations') when w.fixedHeroBackground =>
+        '纯白背景固定，可用自然阴影和主体留白调整商品展示。',
+      ('local-redesign' || 'region', 'preserve') => w.localScopeConflict,
+      ('pattern-generate', 'transfer') when w.params['transfer'] == '线稿提取' =>
+        '从参考图描出原有线条，上传图案后即可生成。',
+      ('pattern-extract', 'extractMode') when
+          ['去色线稿', '平面原稿描线'].contains(w.params['extractMode']) =>
+        '点原图右侧的裁剪图标，可指定要描线的纹样区域。',
+      ('lineart-extract', 'lineDetail') when w.params['lineDetail'] == '仅外轮廓' =>
+        '用提取范围选择整套、上衣或下装。成图只描绘外轮廓。',
+      ('scene-swap', 'lightingBlend') when w.params['lightingBlend'] == '保留原片光色' =>
+        '只替换背景与接地阴影，保留主体的肤色、衣物原色和原片光向。',
+      ('pattern-drape', 'density') when w.files['mask']?.isNotEmpty == true =>
+        '花型只应用在蒙版白区。',
+      ('series-design', 'inherit') => '锁定配色或材质后，沿用母款对应特征。',
+      ('detail-page', 'copyMode') when w.params['copyMode'] == '留白，后期排字' =>
+        '成图预留文字区域，提交的逐屏要求用于安排画面与排版。',
+      ('palette-extract', 'samplingArea') =>
+        '若已裁切原图，将在裁切后的画面中取色。',
+      _ => null,
+    };
+    if (fieldNote != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: StudioStyle.itemGap,
+        children: [
+          field,
+          Text(
+            fieldNote,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: id == 'preserve' ? Theme.of(context).colorScheme.error : null,
+            ),
+          ),
+        ],
+      );
+    }
     if (w.toolId == 'pattern-recolor' &&
         id == 'inkPairs' &&
         w.source?.loaded == true) {
@@ -5487,7 +6103,8 @@ class _WorkbenchState extends State<Workbench> with WidgetsBindingObserver {
         ],
       );
     }
-    if (id != 'creativePrompt' || w.tool['outputKind'] == null) return field;
+    if (id != 'creativePrompt' || w.tool['outputKind'] == null || brief != null)
+      return field;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

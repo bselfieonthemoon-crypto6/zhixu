@@ -2,13 +2,13 @@ import {referenceOrigin,registerProviderReferences} from './provider-references.
 import {imageTransport} from '@zhixu/providers-server';
 import {readToolCover} from './tool-covers.js';
 import {registerStyleReviews} from './style-reviews.js';
-import {jobActions,requireJobFollowUp,followUpPriceReason} from './job-actions.js';
+import {jobActions,requireJobFollowUp,retryWorkflowVersion,followUpPriceReason} from './job-actions.js';
 import {issuePasswordReset,resetPhonePassword} from './phone-password-reset.js';
 import {effectiveRules} from './effective-rules.js';
 import {SmsCooldown,SmsDeliveryError} from './sms.js';
 import {phoneNumber,registrationCode,phoneCodePurpose,issuePhoneCode,consumePhoneCodes,invalidPhoneCode} from './phone-registration.js';
 import {directoryEntries,directoryEntry,publishedDirectory,readDirectory} from './tool-directory.js';
-import {autoCanvasHint,quotedImageCanvas} from '@zhixu/workflows-server';
+import {autoCanvasHint,generationQuantity,quotedImageCanvas} from '@zhixu/workflows-server';
 import {readFile} from 'node:fs/promises';
 import {BODY_SHAPE_PREVIEWS, STUDIO_TOOL_PAGES} from '@zhixu/contracts';
 import {modelLibrary,readModelPortrait} from './model-library.js';
@@ -27,15 +27,16 @@ import {recoverAsyncImages} from './async-images.js';
 import {normalizeProviderBaseUrl,discoverProviderModels} from './provider-config.js';
 import {providerHealthView,setChannelPaused} from './provider-health.js';
 import {routing,lockRouting,saveRouting,registerProvider,archiveProvider,providerKind,supportsRole,routingSchema} from './provider-routing.js';
-import {cancelElementsEnrichment} from './jobs.js';
+import {cancelElementsEnrichment,drop,transientUsage} from './jobs.js';
 import {passwordOnlyTestAdmin,assertNoProductionTestAdmin} from './test-admin.js';
 import {loginRetryAfter} from './auth-rate-limit.js';
 import {acquireDownload} from './download-capacity.js';
 import {verifyAdminChallenge} from './admin-challenge.js';
 import {stopDisabledUserJobs} from './disable-user-jobs.js';
 import {relayMemoryRequest,trustedRelay} from './memory-routing.js';
+import {initialHoldDeadline,persistQueuedInput,queuedInputIds,queueDeadline,reserveQueueStorage} from './durable-queue.js';
 import {startExecutor} from './executor.js';
-import {ExecutionLimitsSchema,executionLimits} from './execution-settings.js';
+import {ExecutionLimitsSchema,executionLimits,requirePlanCapacity} from './execution-settings.js';
 import {adminSearch,adminUserSearch} from './admin-search.js';
 import {rotationCredentials} from './security.js';
 import {registerAccountMailRoutes} from './account-mail.js';
@@ -46,7 +47,7 @@ import {bindRegistrationAffiliate,registerAffiliateRoutes} from './affiliate-rou
 import {snapshotAffiliateOrder} from './affiliate-accounting.js';
 import {createRegionMask,REGION_MASK_CAPABILITY} from '@zhixu/providers-server';
 import {resolutionEligibility,refreshJobStatusLocked,terminalJobStates} from './worker-state.js';
-import {reserveProviderProbe} from './budget.js';
+import {executionSettingsWithUsage,reserveProviderProbe} from './budget.js';
 import {RechargeSchema,rechargeView,currentRecharge,topupUnits} from './recharge.js';
 import {inputPolicy} from './input-policy.js';
 import {Factor,verifyFactor,reauthenticate,newEnrollment,confirmEnrollment,recoveryCodes,recoveryHashes} from './admin-mfa.js';
@@ -229,12 +230,12 @@ registerGalleryRoutes(route,user);registerTaskCenter(route,user);
 registerWorkspaceRoutes(route,user);
 registerProductionDocuments(route,user);registerProviderReferences(route);
 registerCollectionRoutes(route,user);registerStyleReviews(route,user);
-const createQuote=(cloud:boolean)=>async(req:any)=>{const s=await user(req);const spec=TaskSpecSchema.parse(req.body);await requireGallerySource(s.subject_id,spec);await requireVisibleTool(spec);inputPolicy(spec);const plan=validateAndPlan(spec);
- if(['series-design','detail-page','batch-tryon'].includes(spec.toolId)&&plan.items.length!==plan.maxOutputCount){
+const createQuote=(cloud:boolean)=>async(req:any)=>{const s=await user(req);const spec=TaskSpecSchema.parse(req.body);await requireGallerySource(s.subject_id,spec);await requireVisibleTool(spec);inputPolicy(spec);const plan=validateAndPlan(spec,await retryWorkflowVersion(s.subject_id,spec));
+ if(spec.operation==='generate'&&['series-design','detail-page','batch-tryon'].includes(spec.toolId)&&plan.items.length!==plan.maxOutputCount){
   const message=spec.toolId==='series-design'?'报价须包含全部已选系列单品':spec.toolId==='batch-tryon'?'报价须包含所有已勾选的试穿配对':'报价须包含工具页所设的全部详情页分屏';
   fail('INVALID_WORKFLOW',400,message);
  }
- const followUp=await requireJobFollowUp(s.subject_id,plan.spec);const price=(await pool.query("SELECT * FROM prices WHERE status='published' ORDER BY published_at DESC LIMIT 1")).rows[0];const snapshot=await tx(async c=>{await lockRouting(c);const routes=await routing(c);if(!plan.capabilities.length)return {...routes,vision:[],image:[]};const ids=[...new Set([...routes.vision,...routes.image])];const rows=ids.length?(await c.query('SELECT * FROM providers WHERE id=ANY($1::uuid[])',[ids])).rows:[];const health=await providerHealthView(ids,c);
+ const followUp=await requireJobFollowUp(s.subject_id,plan.spec);requirePlanCapacity(plan,await executionLimits());const price=(await pool.query("SELECT * FROM prices WHERE status='published' ORDER BY published_at DESC LIMIT 1")).rows[0];const snapshot=await tx(async c=>{await lockRouting(c);const routes=await routing(c);if(!plan.capabilities.length)return {...routes,vision:[],image:[]};const ids=[...new Set([...routes.vision,...routes.image])];const rows=ids.length?(await c.query('SELECT * FROM providers WHERE id=ANY($1::uuid[])',[ids])).rows:[];const health=await providerHealthView(ids,c);
  for(const cap of plan.capabilities){
   const role=cap==='vision'?'vision':'image';
   let capable=routes[role].filter(pid=>supportsRole(rows.find((p:any)=>p.id===pid),role));
@@ -251,56 +252,109 @@ const createQuote=(cloud:boolean)=>async(req:any)=>{const s=await user(req);cons
   if(capable.every(pid=>health.some(h=>h.id===pid&&h.role===role&&h.status!=='ready_to_probe')))
    fail('PROVIDER_CHANNEL_UNAVAILABLE',503,role==='image'?'生图渠道暂时无法接单，请稍后再试。':'识别渠道暂时无法接单，请稍后再试。');
  }
- return {...routes,imageTransports:Object.fromEntries(routes.image.map(pid=>[pid,imageTransport(rows.find((p:any)=>p.id===pid).config)]))};});const providerId=plan.capabilities.includes('image-edit')?snapshot.image[0]:snapshot.vision[0];if(!price||plan.capabilities.length&&!providerId)fail('CONFIGURATION_REQUIRED',503,'服务尚未配置');if(followUp){const reason=followUpPriceReason(spec.toolId,spec.mode,followUp.action,price.rules);if(reason)fail('PRICE_UNAVAILABLE',409,reason);}plan.providerRouting=snapshot;const items=plan.items.map((item:any)=>{const {rule}=resolveToolPrice(spec.toolId,item.operation,price.rules);if(!rule||!rule.enabled)fail('PRICE_UNAVAILABLE',409,'此功能暂未定价');return {...item,itemId:id(),units:item.kind==='image'?(BigInt(rule.unitPrice)*BigInt(resolutionMultiplier[plan.spec.outputSettings?.resolution??'1K'])).toString():'0'};});const maximum=items.reduce((n:bigint,i:any)=>n+BigInt(i.units),0n),qid=id(),expiresAt=new Date(Date.now()+300000),digest=hash(canonical(plan.spec));await pool.query('INSERT INTO quotes(id,user_id,spec_digest,price_id,provider_id,plan,items,maximum_units,expires_at,consumed_job_id,delivery_policy_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,$10)',[qid,s.subject_id,digest,price.id,providerId,followUp&&!spec.followUp?{...plan,inferredFollowUp:followUp}:plan,JSON.stringify(items),maximum.toString(),expiresAt,cloud?LIBRARY_POLICY_VERSION:DELIVERY_POLICY_VERSION]);return {id:qid,autoCanvas:autoCanvasHint(plan.spec),...(plan.maxOutputCount?{maxOutputCount:plan.maxOutputCount}:{}),expiresAt:expiresAt.toISOString(),specDigest:digest,priceVersionId:price.id,workflowVersion:plan.version,items,maximumUnits:maximum.toString(),deliveryPolicy:cloud?libraryPolicy:policy};};
+ return {...routes,imageTransports:Object.fromEntries(routes.image.map(pid=>[pid,imageTransport(rows.find((p:any)=>p.id===pid).config)]))};});const providerId=plan.capabilities.includes('image-edit')?snapshot.image[0]:snapshot.vision[0];if(!price||plan.capabilities.length&&!providerId)fail('CONFIGURATION_REQUIRED',503,'服务尚未配置');if(followUp){const reason=followUpPriceReason(spec.toolId,spec.mode,followUp.link.action,price.rules);if(reason)fail('PRICE_UNAVAILABLE',409,reason);}plan.providerRouting=snapshot;const items=plan.items.map((item:any)=>{const {rule}=resolveToolPrice(spec.toolId,item.operation,price.rules);if(!rule||!rule.enabled)fail('PRICE_UNAVAILABLE',409,'此功能暂未定价');return {...item,itemId:id(),units:item.kind==='image'?(BigInt(rule.unitPrice)*BigInt(resolutionMultiplier[plan.spec.outputSettings?.resolution??'1K'])).toString():'0'};});const maximum=items.reduce((n:bigint,i:any)=>n+BigInt(i.units),0n),qid=id(),expiresAt=new Date(Date.now()+300000),digest=hash(canonical(plan.spec));await pool.query('INSERT INTO quotes(id,user_id,spec_digest,price_id,provider_id,plan,items,maximum_units,expires_at,consumed_job_id,delivery_policy_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,$10)',[qid,s.subject_id,digest,price.id,providerId,{...plan,...(followUp&&!spec.followUp?{inferredFollowUp:followUp.link}:{}),...(followUp?.lookbookMaster?{lookbookMaster:followUp.lookbookMaster}:{})},JSON.stringify(items),maximum.toString(),expiresAt,cloud?LIBRARY_POLICY_VERSION:DELIVERY_POLICY_VERSION]);return {id:qid,outputQuantity:generationQuantity(plan),autoCanvas:autoCanvasHint(plan.spec),...(plan.maxOutputCount?{maxOutputCount:plan.maxOutputCount}:{}),expiresAt:expiresAt.toISOString(),specDigest:digest,priceVersionId:price.id,workflowVersion:plan.version,items,maximumUnits:maximum.toString(),deliveryPolicy:cloud?libraryPolicy:policy};};
 route('POST','/quotes',createQuote(false));
 route('POST','/gallery/quotes',createQuote(true));
 route('GET','/execution/capacity',async(req:any,reply:any)=>{const s=await user(req);reply.header('Cache-Control','no-store');return capacitySnapshot(executionNode,pool,undefined,s.subject_id);});
-route('POST','/jobs',async(req:any)=>{const s=await user(req),b=z.object({quoteId:z.guid(),spec:TaskSpecSchema}).strict().parse(req.body),jid=id(),grant=uploadGrant(jid,s.subject_id);inputPolicy(b.spec);const result=await tx(async c=>{await lockAdmission(c);const activeUser=(await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE',[s.subject_id])).rows[0];if(activeUser?.status!=='active')fail('UNAUTHORIZED',401,'账号已停用');const prior=await idem(c,s.subject_id,'job',req.headers['idempotency-key'],b,jid);if(prior)return prior;await requireGallerySource(s.subject_id,b.spec,c);await requireVisibleTool(b.spec,c);const q=(await c.query('SELECT * FROM quotes WHERE id=$1 AND user_id=$2 FOR UPDATE',[b.quoteId,s.subject_id])).rows[0];if(!q||q.expires_at<new Date()||q.consumed_job_id)fail('QUOTE_INVALID',409);if(![DELIVERY_POLICY_VERSION,LIBRARY_POLICY_VERSION].includes(q.delivery_policy_version))fail('QUOTE_POLICY_CHANGED',409,'计费政策已更新，请重新获取报价');if(typeof q.plan?.version!=='string'||!q.plan.version)fail('QUOTE_INVALID',409,'工作流报价版本缺失，请重新获取报价');const plan=validateAndPlan(b.spec,q.plan.version);if(q.plan.providerRouting)plan.providerRouting=q.plan.providerRouting;const {inferredFollowUp,...quotedPlan}=q.plan;if(hash(canonical(plan.spec))!==q.spec_digest||hash(canonical(plan))!==hash(canonical(quotedPlan)))fail('QUOTE_MISMATCH',409);
+route('POST','/jobs',async(req:any)=>{const s=await user(req),b=z.object({quoteId:z.guid(),spec:TaskSpecSchema}).strict().parse(req.body),jid=id(),grant=uploadGrant(jid,s.subject_id);inputPolicy(b.spec);const result=await tx(async c=>{
+ const quoted=(await c.query('SELECT delivery_policy_version FROM quotes WHERE id=$1 AND user_id=$2',[b.quoteId,s.subject_id])).rows[0];
+ const durable=quoted?.delivery_policy_version===LIBRARY_POLICY_VERSION;
+ if(!durable)await lockAdmission(c);
+ const activeUser=(await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE',[s.subject_id])).rows[0];if(activeUser?.status!=='active')fail('UNAUTHORIZED',401,'账号已停用');const prior=await idem(c,s.subject_id,'job',req.headers['idempotency-key'],b,jid);if(prior)return prior;await requireGallerySource(s.subject_id,b.spec,c);await requireVisibleTool(b.spec,c);const q=(await c.query('SELECT * FROM quotes WHERE id=$1 AND user_id=$2 FOR UPDATE',[b.quoteId,s.subject_id])).rows[0];if(!q||q.expires_at<new Date()||q.consumed_job_id)fail('QUOTE_INVALID',409);if(![DELIVERY_POLICY_VERSION,LIBRARY_POLICY_VERSION].includes(q.delivery_policy_version))fail('QUOTE_POLICY_CHANGED',409,'计费政策已更新，请重新获取报价');if(typeof q.plan?.version!=='string'||!q.plan.version)fail('QUOTE_INVALID',409,'工作流报价版本缺失，请重新获取报价');const plan=validateAndPlan(b.spec,q.plan.version);if(q.plan.providerRouting)plan.providerRouting=q.plan.providerRouting;const {inferredFollowUp,lookbookMaster,...quotedPlan}=q.plan;if(hash(canonical(plan.spec))!==q.spec_digest||hash(canonical(plan))!==hash(canonical(quotedPlan)))fail('QUOTE_MISMATCH',409);
  const followUp=await requireJobFollowUp(s.subject_id,plan.spec,c,inferredFollowUp);
- if(followUp&&!plan.spec.followUp&&!inferredFollowUp)await c.query("UPDATE quotes SET plan=jsonb_set(plan,'{inferredFollowUp}',$2::jsonb) WHERE id=$1",[q.id,JSON.stringify(followUp)]);
- await c.query('SELECT user_id FROM wallets WHERE user_id=$1 FOR UPDATE',[s.subject_id]);const unresolved=(await c.query("SELECT count(*) FROM jobs WHERE user_id=$1 AND status IN ('awaiting_upload','ready','queued','running','delivering','reconciliation_required')",[s.subject_id])).rows[0];const limits=await executionLimits(c);if(Number(unresolved.count)>=limits.perUserQueued+limits.perUserConcurrency)fail('UNRESOLVED_JOB_LIMIT',409,'当前未完成任务已达上限，请先完成或取消已有任务');await admitJob(c,executionNode,plan.spec.inputs,undefined,s.subject_id);if(BigInt(q.maximum_units)>0n)await ledger(c,s.subject_id,-BigInt(q.maximum_units),BigInt(q.maximum_units),'reserve','reserve:'+jid,'任务预留',undefined,jid);await c.query("INSERT INTO jobs(id,user_id,work_instance_id,tool_id,operation,quote_id,status,upload_hash,execution_node) VALUES($1,$2,$3,$4,$5,$6,$9,$7,$8)",[jid,s.subject_id,b.spec.workInstanceId,b.spec.toolId,b.spec.operation,q.id,hash(grant),executionNode,plan.spec.inputs.length?'awaiting_upload':'ready']);for(const item of q.items)await c.query('INSERT INTO job_items(id,job_id,item_key,label,kind,quoted_units) VALUES($1,$2,$3,$4,$5,$6)',[item.itemId,jid,item.key,item.label,item.kind,item.units]);await c.query('UPDATE quotes SET consumed_job_id=$2 WHERE id=$1',[q.id,jid]);return jid;});return {...await jobView(result,s.subject_id),uploadGrant:uploadGrant(result,s.subject_id)};});
+ if(lookbookMaster&&canonical(lookbookMaster)!==canonical(followUp?.lookbookMaster))fail('LOOKBOOK_MASTER_UNAVAILABLE',409,'套图母图已变化，请重新核对报价');
+ const sourceBindings={...(followUp&&!plan.spec.followUp&&!inferredFollowUp?{inferredFollowUp:followUp.link}:{}),...(!lookbookMaster&&followUp?.lookbookMaster?{lookbookMaster:followUp.lookbookMaster}:{})};
+ if(Object.keys(sourceBindings).length)await c.query('UPDATE quotes SET plan=plan||$2::jsonb WHERE id=$1',[q.id,JSON.stringify(sourceBindings)]);
+ await c.query('SELECT user_id FROM wallets WHERE user_id=$1 FOR UPDATE',[s.subject_id]);const unresolved=(await c.query("SELECT count(*) FROM jobs WHERE user_id=$1 AND status IN ('awaiting_upload','ready','queued','running','delivering','reconciliation_required')",[s.subject_id])).rows[0];const limits=await executionLimits(c);requirePlanCapacity(plan,limits);if(Number(unresolved.count)>=limits.perUserQueued+limits.perUserConcurrency)fail('UNRESOLVED_JOB_LIMIT',409,'当前未完成任务已达上限，请先完成或取消已有任务');const needsInputs=plan.spec.inputs.length>0;
+ let storedBytes=0;
+ if(durable)storedBytes=await reserveQueueStorage(c,plan.spec.inputs,Math.floor(transientUsage().jobLimit/2));
+ else await admitJob(c,executionNode,plan.spec.inputs,undefined,s.subject_id);
+ if(BigInt(q.maximum_units)>0n)await ledger(c,s.subject_id,-BigInt(q.maximum_units),BigInt(q.maximum_units),'reserve','reserve:'+jid,'任务预留',undefined,jid);
+ const deadline=durable?queueDeadline(!needsInputs):null;
+ const status=needsInputs?'awaiting_upload':durable?'queued':'ready';
+ await c.query("INSERT INTO jobs(id,user_id,work_instance_id,tool_id,operation,quote_id,status,upload_hash,execution_node,durable_queue,queue_input_bytes,queue_expires_at,queued_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $7='queued' THEN now() END)",
+  [jid,s.subject_id,b.spec.workInstanceId,b.spec.toolId,b.spec.operation,q.id,status,hash(grant),durable?null:executionNode,durable,storedBytes,deadline]);
+ for(const item of q.items)await c.query("INSERT INTO job_items(id,job_id,item_key,label,kind,quoted_units,hold_deadline) VALUES($1,$2,$3,$4,$5,$6,coalesce($7,now()+interval '24 hours'))",
+  [item.itemId,jid,item.key,item.label,item.kind,item.units,deadline&&initialHoldDeadline(deadline)]);
+ await c.query('UPDATE quotes SET consumed_job_id=$2 WHERE id=$1',[q.id,jid]);return jid;
+ });
+ const job=await jobView(result,s.subject_id);if(job.status==='queued')executor?.wake();
+ return {...job,uploadGrant:uploadGrant(result,s.subject_id)};
+});
 route('GET','/jobs',async(req:any)=>{const s=await user(req);return paged(req,'jobs','user_id=$1',[s.subject_id],r=>r,rows=>jobViews(rows,s.subject_id));});route('GET','/jobs/:jobId',async(req:any)=>{const s=await user(req);return jobView(req.params.jobId,s.subject_id);});
-route('GET','/jobs/:jobId/submission',async(req:any,reply:any)=>{const s=await user(req);const j=(await pool.query('SELECT j.status,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[req.params.jobId,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(!['awaiting_upload','ready'].includes(j.status))fail('JOB_STATE',409,'任务已开始或结束，请刷新状态');reply.header('Cache-Control','no-store');return {spec:j.plan.spec,uploadGrant:uploadGrant(req.params.jobId,s.subject_id)};});
+route('GET','/jobs/:jobId/submission',async(req:any,reply:any)=>{const s=await user(req);const j=(await pool.query('SELECT j.status,j.durable_queue,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[req.params.jobId,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(!['awaiting_upload','ready'].includes(j.status))fail('JOB_STATE',409,'任务已开始或结束，请刷新状态');reply.header('Cache-Control','no-store');return {spec:j.plan.spec,uploadGrant:uploadGrant(req.params.jobId,s.subject_id),...(j.durable_queue?{uploadedInputIds:[...await queuedInputIds(pool,req.params.jobId)]}:{})};});
 route('PUT','/jobs/:jobId/inputs/:inputId',async(req:any,reply:any)=>{
  const s=await user(req);if(await relayMemoryRequest(req,reply,req.params.jobId,s.subject_id,executionNode))return reply;
- const pre=(await pool.query('SELECT j.upload_hash,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[req.params.jobId,s.subject_id])).rows[0];if(!pre)fail('NOT_FOUND',404);
+ const pre=(await pool.query('SELECT j.upload_hash,j.durable_queue,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[req.params.jobId,s.subject_id])).rows[0];if(!pre)fail('NOT_FOUND',404);
  if(hash(String(req.headers['x-upload-grant']??''))!==pre.upload_hash)fail('UPLOAD_GRANT',403);
  const descriptor=pre.plan.spec.inputs.find((i:any)=>i.inputId===req.params.inputId);
  if(!descriptor||!Buffer.isBuffer(req.body)||req.body.length!==descriptor.bytes||hash(req.body)!==descriptor.sha256||req.headers['content-type']!==descriptor.mime)fail('INPUT_MISMATCH');
  // Decode outside the global admission lock; immutable quote descriptors are rechecked below.
- await validateImage(req.body,descriptor.mime);
+ try{await validateImage(req.body,descriptor.mime);}catch{
+  const released=await tx(async c=>{
+   const {rows:[j]}=await c.query(`SELECT j.*,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id
+    WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j`,[req.params.jobId,s.subject_id]);
+   if(!j||j.upload_hash!==pre.upload_hash)return false;
+   const pinned=j.plan.spec.inputs.find((input:any)=>input.inputId===req.params.inputId);
+   if(!pinned||pinned.sha256!==descriptor.sha256||pinned.mime!==descriptor.mime||pinned.bytes!==descriptor.bytes)return false;
+   if(j.status==='failed'&&j.safe_error_code==='INVALID_JOB_IMAGE')return true;
+   if(!['awaiting_upload','ready'].includes(j.status))return false;
+   const items=(await c.query('SELECT * FROM job_items WHERE job_id=$1 ORDER BY id FOR UPDATE',[j.id])).rows;
+   if(items.some(item=>item.state!=='pending'))return false;
+   for(const item of items)await release(c,j,item,'原始图片无法使用，任务尚未开始，释放预留');
+   await c.query("UPDATE jobs SET safe_error_code='INVALID_JOB_IMAGE',safe_error_stage='workflow_validation' WHERE id=$1",[j.id]);
+   await refreshJobStatusLocked(c,j);
+   return true;
+  });
+  if(!released)fail('JOB_STATE',409,'任务状态已改变，请刷新后查看');
+  drop(req.params.jobId);
+  fail('INVALID_JOB_IMAGE',422,'图片格式或尺寸不受支持，已释放预占积分，请换图后重新提交');
+ }
  let added=false;
  try{return await tx(async c=>{
-  await lockAdmission(c);const j=(await c.query('SELECT j.*,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j',[req.params.jobId,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);
+  if(!pre.durable_queue)await lockAdmission(c);const j=(await c.query('SELECT j.*,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j',[req.params.jobId,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);
   if(!['awaiting_upload','ready'].includes(j.status))fail('JOB_STATE',409);
   if(hash(String(req.headers['x-upload-grant']??''))!==j.upload_hash)fail('UPLOAD_GRANT',403);
   const d=j.plan.spec.inputs.find((i:any)=>i.inputId===req.params.inputId);if(!d||d.sha256!==descriptor.sha256||d.bytes!==descriptor.bytes||d.mime!==descriptor.mime)fail('INPUT_MISMATCH');
+  if(j.durable_queue){
+   if(new Date(j.queue_expires_at)<=new Date())fail('JOB_QUEUE_EXPIRED',409,'图片上传已超时，请重新提交');
+   await persistQueuedInput(c,j.id,d,req.body);
+   const uploaded=await queuedInputIds(c,j.id);
+   if(j.status!=='ready'&&j.plan.spec.inputs.every((input:any)=>uploaded.has(input.inputId))){
+    await c.query("UPDATE jobs SET status='ready',revision=revision+1 WHERE id=$1",[j.id]);
+   }
+   return {accepted:true,sha256:d.sha256};
+  }
   if(j.execution_node!==executionNode){const prior=j.execution_node?(await c.query('SELECT expires_at FROM executor_nodes WHERE id=$1',[j.execution_node])).rows[0]:undefined;if(prior&&new Date(prior.expires_at)>new Date())fail('INPUT_NODE_CHANGED',409,'临时上传连接已改变，请重新提交本地图片');await admitJob(c,executionNode,j.plan.spec.inputs,j.id,s.subject_id);}
   added=!arena.get(j.id)?.inputs.has(d.inputId);put(j.id,d.inputId,{bytes:req.body,mime:d.mime});await c.query('UPDATE jobs SET execution_node=$2 WHERE id=$1',[j.id,executionNode]);
   if(arena.get(j.id)?.inputs.size===new Set(j.plan.spec.inputs.map((i:any)=>i.inputId)).size)await c.query("UPDATE jobs SET status='ready',revision=revision+1 WHERE id=$1",[j.id]);return {accepted:true,sha256:d.sha256};
  });}catch(error){if(added)removeInput(req.params.jobId,req.params.inputId);throw error;}
 });
-route('PUT','/jobs/:jobId/recognition',async(req:any,reply:any)=>{const s=await user(req),jid=req.params.jobId;if(await relayMemoryRequest(req,reply,jid,s.subject_id,executionNode))return reply;const b=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),analysis:z.string().trim().min(1).max(MAX_RECOGNITION_CHARS)}).strict().parse(req.body);await tx(async c=>{const j=(await c.query('SELECT j.status,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j',[jid,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(!['awaiting_upload','ready'].includes(j.status))fail('JOB_STATE',409);if(j.plan?.spec?.toolId!=='knit')fail('INVALID_RECOGNITION',400);const ref=j.plan.spec.inputs.find((i:any)=>i.role==='refImage');if(!ref||ref.sha256!==b.sha256||!arena.get(jid)?.inputs.has(ref.inputId))fail('INPUT_MISMATCH',400);putRecognition(jid,b);});reply.header('Cache-Control','no-store');return {accepted:true,sha256:b.sha256};});
-route('GET','/jobs/:jobId/recognition',async(req:any,reply:any)=>{const s=await user(req),jid=req.params.jobId;if(await relayMemoryRequest(req,reply,jid,s.subject_id,executionNode))return reply;const j=(await pool.query('SELECT q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[jid,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(j.plan?.spec?.toolId!=='knit')fail('INVALID_RECOGNITION',400);const ref=j.plan.spec.inputs.find((i:any)=>i.role==='refImage'),r=arena.get(jid)?.recognition;reply.header('Cache-Control','no-store');return ref&&r&&r.sha256===ref.sha256?{sha256:r.sha256,analysis:r.analysis}:{analysis:null};});
+route('PUT','/jobs/:jobId/recognition',async(req:any,reply:any)=>{const s=await user(req),jid=req.params.jobId;if(await relayMemoryRequest(req,reply,jid,s.subject_id,executionNode))return reply;const b=z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),analysis:z.string().trim().min(1).max(MAX_RECOGNITION_CHARS)}).strict().parse(req.body);await tx(async c=>{const j=(await c.query('SELECT j.status,j.durable_queue,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j',[jid,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(!['awaiting_upload','ready'].includes(j.status))fail('JOB_STATE',409);if(j.plan?.spec?.toolId!=='knit')fail('INVALID_RECOGNITION',400);const ref=j.plan.spec.inputs.find((i:any)=>i.role==='refImage');const inputs=j.durable_queue?await queuedInputIds(c,jid):arena.get(jid)?.inputs;if(!ref||ref.sha256!==b.sha256||!inputs?.has(ref.inputId))fail('INPUT_MISMATCH',400);if(j.durable_queue)await c.query('UPDATE jobs SET queue_recognition=$2 WHERE id=$1',[jid,b]);else putRecognition(jid,b);});reply.header('Cache-Control','no-store');return {accepted:true,sha256:b.sha256};});
+route('GET','/jobs/:jobId/recognition',async(req:any,reply:any)=>{const s=await user(req),jid=req.params.jobId;if(await relayMemoryRequest(req,reply,jid,s.subject_id,executionNode))return reply;const j=(await pool.query('SELECT j.durable_queue,j.queue_recognition,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2',[jid,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);if(j.plan?.spec?.toolId!=='knit')fail('INVALID_RECOGNITION',400);const ref=j.plan.spec.inputs.find((i:any)=>i.role==='refImage'),r=j.durable_queue?j.queue_recognition:arena.get(jid)?.recognition;reply.header('Cache-Control','no-store');return ref&&r&&r.sha256===ref.sha256?{sha256:r.sha256,analysis:r.analysis}:{analysis:null};});
 route('POST','/jobs/:jobId/start',async(req:any,reply:any)=>{
  const s=await user(req),jid=req.params.jobId;if(await relayMemoryRequest(req,reply,jid,s.subject_id,executionNode))return reply;
  await tx(async c=>{
-  await lockAdmission(c);const activeUser=(await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE',[s.subject_id])).rows[0];if(activeUser?.status!=='active')fail('UNAUTHORIZED',401,'账号已停用');
+  const waiting=(await c.query('SELECT durable_queue FROM jobs WHERE id=$1 AND user_id=$2',[jid,s.subject_id])).rows[0];
+  if(!waiting?.durable_queue)await lockAdmission(c);const activeUser=(await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE',[s.subject_id])).rows[0];if(activeUser?.status!=='active')fail('UNAUTHORIZED',401,'账号已停用');
   const j=(await c.query('SELECT j.*,q.plan FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1 AND j.user_id=$2 FOR UPDATE OF j',[jid,s.subject_id])).rows[0];if(!j)fail('NOT_FOUND',404);
   if(await idem(c,s.subject_id,'start',req.headers['idempotency-key'],{jobId:jid},jid))return;
-  if(['queued','running','delivering'].includes(j.status))return;const expected=j.plan?.spec?.inputs,uploaded=arena.get(jid)?.inputs;
+  if(['queued','running','delivering'].includes(j.status))return;const expected=j.plan?.spec?.inputs,uploaded=j.durable_queue?await queuedInputIds(c,jid):arena.get(jid)?.inputs;
+  if(j.durable_queue&&new Date(j.queue_expires_at)<=new Date())fail('JOB_QUEUE_EXPIRED',409,'图片上传已超时，请重新提交');
   if(j.status!=='ready'||!Array.isArray(expected)||expected.some((input:any)=>!uploaded?.has(input.inputId)))fail('INPUTS_UNAVAILABLE',409,'原始图片尚未完整上传，请继续提交');
   const limits=await executionLimits(c);await c.query('SELECT user_id FROM wallets WHERE user_id=$1 FOR UPDATE',[s.subject_id]);
   const queued=Number((await c.query("SELECT count(*) FROM jobs WHERE user_id=$1 AND id<>$2 AND status='queued'",[s.subject_id,jid])).rows[0].count);
   if(queued>=limits.perUserQueued)fail('USER_QUEUE_FULL',429,'待执行任务过多，请先完成或取消已有任务');
-  await c.query("UPDATE jobs SET status='queued',queued_at=now(),execution_node=$2,revision=revision+1 WHERE id=$1",[jid,executionNode]);
+  const deadline=j.durable_queue?queueDeadline(true):null;
+  if(deadline)await c.query('UPDATE job_items SET hold_deadline=$2 WHERE job_id=$1',[jid,initialHoldDeadline(deadline)]);
+  await c.query("UPDATE jobs SET status='queued',queued_at=now(),execution_node=$2,queue_expires_at=$3,revision=revision+1 WHERE id=$1",[jid,j.durable_queue?null:executionNode,deadline]);
  });
  // The executor can only observe committed queue rows; no fire-and-forget run inside tx.
  executor?.wake();return jobView(jid,s.subject_id);
 });
 route('GET','/jobs/:jobId/items/:itemId/content',async(req:any,reply:any)=>{
  const s=await user(req),{jobId,itemId}=req.params;
- acquireDownload(s.subject_id,reply);
+ acquireDownload(s.subject_id,reply,true);
  const itemFile=(await pool.query(`SELECT g.content AS bytes,g.nonce,g.trashed,i.output_mime AS mime,i.output_digest,i.state,i.gallery_purged_at
   FROM job_items i JOIN jobs j ON j.id=i.job_id
   LEFT JOIN generated_outputs g ON g.item_id=i.id AND g.user_id=j.user_id
@@ -477,12 +531,32 @@ route('POST','/admin/jobs/:jobId/items/:itemId/resolve-delivery',async(req:any)=
   await refreshJobStatusLocked(c,job);await audit(c,a.subject_id,'billing.adjust',item.id,uncertain?'delivery-uncertain-release':'delivery-'+b.resolution,b.reason);
  });return jobView(jobId);
 });
-route('GET','/admin/overview',async(req:any,reply:any)=>{const a=await admin(req);const has=(p:string)=>a.permissions.includes(p);const r=(await pool.query(`SELECT (SELECT count(*)::text FROM users) AS users,(SELECT count(*)::text FROM jobs) AS jobs,(SELECT count(*)::text FROM providers) AS providers,(SELECT count(*)::text FROM prices) AS prices,now() AS updated_at`)).rows[0];reply.header('Cache-Control','no-store');return {users:has('users.read')?r.users:null,jobs:has('users.read')?r.jobs:null,providers:has('providers.manage')?r.providers:null,prices:has('billing.read')?r.prices:null,updatedAt:r.updated_at.toISOString()};});
-route('GET','/admin/execution-settings',async(req:any)=>{await admin(req,'providers.manage');return {limits:await executionLimits()};});
+route('GET','/admin/overview',async(req:any,reply:any)=>{
+ const actor=await admin(req),has=(permission:string)=>actor.permissions.includes(permission);
+ // Compare the same milliseconds returned to clients; PostgreSQL otherwise retains microseconds.
+ const {rows:[r]}=await pool.query(`WITH bounds AS (SELECT date_trunc('milliseconds',now()) AS until)
+   SELECT (SELECT count(*)::text FROM users WHERE $1) AS users,
+     (SELECT count(*)::text FROM jobs WHERE $1) AS jobs,
+     (SELECT count(*)::text FROM providers WHERE $2) AS providers,
+     (SELECT count(*)::text FROM prices WHERE $3) AS prices,
+     until, until - interval '24 hours' AS since, stats.*
+   FROM bounds CROSS JOIN LATERAL (
+     SELECT count(*)::text AS total, count(*) FILTER (WHERE status='failed')::text AS failed,
+       count(*) FILTER (WHERE status='partial')::text AS partial
+     FROM jobs WHERE $1 AND created_at >= until - interval '24 hours' AND created_at < until
+   ) AS stats`,[has('users.read'),has('providers.manage'),has('billing.read')]);
+ reply.header('Cache-Control','no-store');
+ return {users:has('users.read')?r.users:null,jobs:has('users.read')?r.jobs:null,
+   providers:has('providers.manage')?r.providers:null,prices:has('billing.read')?r.prices:null,
+   updatedAt:r.until.toISOString(),recentJobs:has('users.read')?{
+     from:r.since.toISOString(),to:r.until.toISOString(),total:r.total,failed:r.failed,partial:r.partial
+   }:null};
+});
+route('GET','/admin/execution-settings',async(req:any,reply:any)=>{await admin(req,'providers.manage');reply.header('Cache-Control','no-store');return executionSettingsWithUsage();});
 route('PATCH','/admin/execution-settings',async(req:any)=>{const s=await admin(req,'providers.manage',true),b=z.object({limits:ExecutionLimitsSchema,reason:z.string().trim().min(3).max(500)}).strict().parse(req.body);await tx(async c=>{await c.query("INSERT INTO runtime_settings(key,config) VALUES('execution',$1) ON CONFLICT(key) DO UPDATE SET config=excluded.config,updated_at=now()",[JSON.stringify(b.limits)]);await audit(c,s.subject_id,'providers.manage','execution','execution-settings-update',b.reason);});return {limits:b.limits};});
 route('GET','/live',async()=>({status:'ok'}));
 route('GET','/ready',async(_req:any,reply:any)=>{if(draining){reply.code(503);return {status:'draining'};}try{await pool.query('SELECT 1');return {status:'ready'};}catch{reply.code(503);return {status:'unavailable'};}});
-route('GET','/admin/jobs',async(req:any)=>{await admin(req,'users.read');const f=await adminUserSearch(req,'user_id',['id::text','tool_id','status','user_id::text'],{statusColumn:'status'});return paged(req,'jobs',f.where,f.args,r=>r,rows=>jobViews(rows));});route('GET','/admin/audit',async(req:any)=>{await admin(req,'users.read');const f=adminSearch(req,['id::text','actor_id::text','resource_id','action','reason','permission'],{dateRange:true});return paged(req,'audit',f.where,f.args,a=>({id:a.id,actorId:a.actor_id,permission:a.permission,resourceId:a.resource_id,action:a.action,reason:a.reason,createdAt:a.created_at.toISOString()}));});
+route('GET','/admin/jobs',async(req:any)=>{await admin(req,'users.read');const f=await adminUserSearch(req,'user_id',['id::text','tool_id','status','user_id::text'],{statusColumn:'status',dateRange:true});return paged(req,'jobs',f.where,f.args,r=>r,rows=>jobViews(rows));});route('GET','/admin/audit',async(req:any)=>{await admin(req,'audit.read');const f=adminSearch(req,['id::text','actor_id::text','resource_id','action','reason','permission'],{dateRange:true});return paged(req,'audit',f.where,f.args,a=>({id:a.id,actorId:a.actor_id,permission:a.permission,resourceId:a.resource_id,action:a.action,reason:a.reason,createdAt:a.created_at.toISOString()}));});
 // An injected test server has no registered executor. Its tests advance recovery explicitly.
 function scheduleMaintenance(run: () => void, intervalMs: number) {
   if (!executor) return;

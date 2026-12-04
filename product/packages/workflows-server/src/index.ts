@@ -18,7 +18,7 @@ import vm from 'node:vm';
 import {THREE_TOOLS_VERSION,SketchAnalysisSchema,verifyConfirmedSketchAnalysis} from '@zhixu/contracts';
 import {expandedSwatchPool,chooseSwatchCandidates,standardSketchCanvas,sketchQualityReview,installSwatchPool,swatchSettings,prepareSketchInputs,cropSketchAnalysisBox,regionPixels,fullRegionCanvas,compositeFullRegion} from './three-tools';
 import {createHash} from 'node:crypto';
-import {validateImage,createRegionMask,validateRegionMask,REGION_MASK_CAPABILITY,type RegionMaskTransport} from '@zhixu/providers-server';
+import {validateOutputImage,providerReferenceImage,createRegionMask,validateRegionMask,REGION_MASK_CAPABILITY,type RegionMaskTransport} from '@zhixu/providers-server';
 import {ApiError,TaskSpecSchema,type TaskSpec,type WorkflowPlan,type PlanItem} from '@zhixu/contracts';
 import {createOriginal,originalImage,dataImage,crop,composite,requestDigest,prepareLocator,contactSheet,type OriginalImage} from './original-runtime';
 import {photoReference,photoCrop} from './photo-input';
@@ -30,16 +30,16 @@ import configs from './extracted/public-fields.json';
 import {productionAnalysisTransport,verifyOriginalProductionAnalysis} from './production-transport';
 import {validateParameterMetadata} from './parameter-metadata';
 import {remainingKnit,uniqueVariants,variantShortage} from './variant-dedup';
-export type WorkflowImage={id?:string;bytes:Uint8Array;mime:string};
+export type WorkflowImage={id?:string;bytes:Uint8Array;mime:string;providerCanvas?:string};
 export type WorkflowPart={text:string}|{image:WorkflowImage};
 export type PostGenerationAnalysis={itemKey:string;sha256:string};
-export type WorkflowRequest={resolvedMotherAspect?:string;outputAspectRatio?:string;itemKey?:string;recoveryMode?:'passthrough'|'requires_inputs';validateResponse?:(text:string)=>void;postGenerationAnalysis?:PostGenerationAnalysis;analysisProfile?:'knit-analysis-v1';outputTransport?:'inline-image-v1';regionMask?:RegionMaskTransport;visionTransport?:ReturnType<typeof productionAnalysisTransport>;signal?:AbortSignal;compatibilityProfile?:'look-gemini-image-0.25-v1';prompt:string;images:WorkflowImage[];parts?:WorkflowPart[];systemPrompt?:string;aspectRatio?:string;generationConfig?:Record<string,unknown>};
+export type WorkflowRequest={resolvedMotherAspect?:string;outputAspectRatio?:string;itemKey?:string;recoveryMode?:'passthrough'|'requires_inputs';deliveryCanvas?:'local';validateResponse?:(text:string)=>void;postGenerationAnalysis?:PostGenerationAnalysis;analysisProfile?:'knit-analysis-v1';outputTransport?:'inline-image-v1';regionMask?:RegionMaskTransport;visionTransport?:ReturnType<typeof productionAnalysisTransport>;signal?:AbortSignal;compatibilityProfile?:'look-gemini-image-0.25-v1';prompt:string;images:WorkflowImage[];parts?:WorkflowPart[];systemPrompt?:string;aspectRatio?:string;generationConfig?:Record<string,unknown>};
 export type WorkflowServices={vision:(request:WorkflowRequest)=>Promise<string>;edit:(request:WorkflowRequest)=>Promise<WorkflowImage>};
 export type WorkflowCallbacks={onPostGenerationAnalysis?:(target:PostGenerationAnalysis,metadata:Record<string,unknown>)=>Promise<void>|void;onKnitPerception?:(analysis:string)=>void;onItemMetadata?:(key:string,metadata:Record<string,unknown>)=>Promise<void>|void;onItemStart:(key:string)=>Promise<void>|void;onItemComplete:(key:string,result:WorkflowImage&{metadata?:Record<string,unknown>})=>Promise<void>|void;onItemFailed:(key:string,error:{code:string;message:string;diagnostic?:Record<string,unknown>})=>Promise<void>|void};
 export const WORKFLOW_VERSION='original-20261027.1';
 export const LEGACY_WORKFLOW_VERSION=WORKFLOW_VERSION;
 export {THREE_TOOLS_VERSION};
-export const operationRegistry:Record<string,string[]>={...Object.fromEntries(STUDIO_TOOL_PAGES.map(p=>[p.id,['generate']])),revision:['generate','append','retry'],knit:['generate','append','retry'],sketch:['generate','analyze','replace','redraw'],recolor:['generate','retry'],elements:['generate','analyze','refresh','hd','preview_hd','preview_edit'],region:['generate','redraw','retry'],swatch:['generate','append','retry','fill'],tryon:['generate','retry'],white:['generate','retry'],photo:['generate','append','retry','replace'],look:['generate','append','retry','pose','extend','replace','redraw','hd'],outfit:['generate','append','retry'],production:['generate','analyze']};
+export const operationRegistry:Record<string,string[]>={...Object.fromEntries(STUDIO_TOOL_PAGES.map(p=>[p.id,['generate','retry']])),revision:['generate','append','retry'],knit:['generate','append','retry'],sketch:['generate','analyze','replace','redraw'],recolor:['generate','retry'],elements:['generate','analyze','refresh','hd','preview_hd','preview_edit'],region:['generate','redraw','retry'],swatch:['generate','append','retry','fill'],tryon:['generate','retry'],white:['generate','retry'],photo:['generate','append','retry','replace'],look:['generate','append','retry','pose','extend','replace','redraw','hd'],outfit:['generate','append','retry'],production:['generate','analyze']};
 const extras:Record<string,string[]>={revision:['historyLabels','history','revisionConstraints'],knit:['historyLabels','history'],sketch:['sketchCrop','referenceCrop','sketchAnalysisConfirmed','analysis','editInstruction'],recolor:['selectedFamilyId','selectedFamilyColorId','smartCategory','smartThemeId','replacements','manualRules','recolorFamilyId','recolorColorId','twoToneOverride'],elements:['baseImageId','parentResultId','originalBaseId','suggestionsVersion','usedSuggestions','baseVersion','elementCategory','elementDetail','elementPlacement','elementPlacementPoint','elementReferences'],region:['parentResultId'],swatch:['yarnSpecs','history','plans','materials','batchKey'],tryon:['poseLibraryId','poseLibraryLabel','swatchCrop','uncroppedSwatchId','garmentRegion','swatchMeasurement'],white:['detailReferences'],photo:['viewRegions','viewEvidence','detailReferences'],look:['parentResultId','resultInstruction','extendPose','detailReferences','poseLibraryId','poseLibraryLabel'],outfit:['history','acceptedHistory','retryPlans','retryOriginalHistory','paletteDirection'],production:[]};
 const split=(x:any)=>String(x??'').split(/[,，]/).map(v=>v.trim()).filter(Boolean);
 const json=(x:any,fallback:any)=>{if(x===undefined||x==='')return fallback;try{return JSON.parse(String(x))}catch{throw new ApiError('INVALID_PARAMETERS','扩展参数格式无效',400)}};
@@ -56,7 +56,7 @@ function swatchPlanningPool(o:any,yarns:any[],settings:any,history:any[],known:R
  return [...pinned.flatMap(key=>groups.get(key)!),...remaining.slice(0,(3-pinned.length)*2)];
 }
 function bad(message:string):never{throw new ApiError('INVALID_WORKFLOW',message,400)}
-function normalized(spec:TaskSpec,v2=false):TaskSpec{
+function normalized(spec:TaskSpec,v2=false,strictSources=false):TaskSpec{
  const s=TaskSpecSchema.parse(spec);if(s.toolId==='elements'&&s.operation==='preview_hd'&&(Object.keys(s.parameters).length||s.inputs.length!==1||s.inputs[0].role!=='originalImage'||s.regions.length))bad('高清重绘仅接受一张原图');if(s.toolId==='elements'&&s.operation==='preview_edit'&&(Object.keys(s.parameters).length!==1||typeof s.parameters.instruction!=='string'||!s.parameters.instruction.trim()||s.parameters.instruction.length>4000||s.inputs.length!==1||s.inputs[0].role!=='originalImage'||s.regions.length))bad('文字编辑需要一张原图和有效的修改要求');for(const input of s.inputs)if(input.role==='parentResult')input.role='base';const config=configs.find(t=>t.id===s.toolId)!;s.mode=s.mode||config.modes?.[0]?.id||'default';if(s.mode==='default'&&config.modes)s.mode=config.modes[0].id;
  if(config.modes&&!config.modes.some(x=>x.id===s.mode))bad('当前模式不可用');
  if(!operationRegistry[s.toolId].includes(s.operation))bad('当前操作不可用');
@@ -124,8 +124,32 @@ function normalized(spec:TaskSpec,v2=false):TaskSpec{
  for(const def of config.inputs){const required=def.required||(s.toolId==='look'&&def.id==='modelImage'&&['参考人物','reference','upload'].includes(String(p.modelMode)))||(s.toolId==='look'&&def.id==='sceneImage'&&['参考场景','reference'].includes(String(p.sceneMode)));
   if(['styleImage','materialImage'].includes(def.id)&&!reference)continue;if(required&&!baseOnlyEdit&&!s.inputs.some(i=>i.role===def.id))bad(`请添加${def.label}`);if(s.inputs.filter(i=>i.role===def.id).length>('multiple'in def&&def.multiple?6:1))bad('同一用途的图片过多');}
  if(['revision','knit'].includes(s.toolId)&&reference&&!s.inputs.some(i=>['styleImage','materialImage'].includes(i.role)))bad(s.toolId==='revision'?'请添加款式参考图或固定面料参考图':'请添加款式或材质参考图');
- if(s.toolId==='region'){if(!s.regions.length||s.regions.length>8)bad('请添加1至8个修改范围');for(const r of s.regions){if(r.x+r.width>1.000001||r.y+r.height>1.000001||r.width<.01||r.height<.01||r.note.length>600)bad('修改范围或批注无效');if(r.referenceImageId&&!s.inputs.some(i=>i.inputId===r.referenceImageId))bad('选区参考图不存在');}}
- if(s.toolId==='recolor'&&s.mode==='manual'){const rules=json(p.replacements??p.manualRules,[]);if(!Array.isArray(rules)||!rules.length||rules.length>24||rules.some(r=>!/^#[\da-f]{6}$/i.test(r.sourceColor)||!/^#[\da-f]{6}$/i.test(r.targetColor)))bad('请添加有效的颜色替换规则');}
+ if(s.toolId==='region'){
+  if(!s.regions.length||s.regions.length>8)bad('请添加1至8个修改范围');
+  for(const r of s.regions){
+   if(r.x+r.width>1.000001||r.y+r.height>1.000001||r.width<.01||r.height<.01||r.note.length>600)bad('修改范围或批注无效');
+   if(r.referenceImageId&&!s.inputs.some(i=>i.inputId===r.referenceImageId))bad('选区参考图不存在');
+  }
+  if(strictSources)for(const [index,region] of s.regions.entries())for(const other of s.regions.slice(0,index)){
+   const differentInstructions=region.note.trim()!==other.note.trim()||region.referenceImageId!==other.referenceImageId;
+   const overlapX=Math.min(region.x+region.width,other.x+other.width)-Math.max(region.x,other.x);
+   const overlapY=Math.min(region.y+region.height,other.y+other.height)-Math.max(region.y,other.y);
+   if(differentInstructions&&overlapX>0.000001&&overlapY>0.000001)bad('两个重叠选区的要求不同，请拆成两次修改或合并要求');
+  }
+ }
+ if(s.toolId==='recolor'&&s.mode==='manual'){
+  const rules=json(p.replacements??p.manualRules,[]);
+  if(!Array.isArray(rules)||!rules.length||rules.length>24||rules.some(r=>!/^#[\da-f]{6}$/i.test(r?.sourceColor)||!/^#[\da-f]{6}$/i.test(r?.targetColor)))bad('请添加有效的颜色替换规则');
+  if(strictSources){
+   const targetBySource=new Map<string,string>();
+   for(const {sourceColor,targetColor} of rules){
+    const source=sourceColor.toUpperCase(),target=targetColor.toUpperCase();
+    if(targetBySource.has(source)&&targetBySource.get(source)!==target)bad(`原色 ${source} 只能对应一种目标色`);
+    targetBySource.set(source,target);
+   }
+   delete p.colorStrategy;
+  }
+ }
  if(s.toolId==='elements'&&!['analyze','refresh','hd','preview_hd','preview_edit'].includes(s.operation)&&!String(p.inputText||'').trim())bad('请填写设计想法');
  if(s.toolId==='tryon'){
   if(p.presentation==='模特上身'){
@@ -149,16 +173,58 @@ export function outputKind(tool:TaskSpec['toolId'],operation:string):PlanItem['k
  const page=studioPage(tool);if(page)return page.outputKind;
  return tool==='production' || (['elements','sketch'].includes(tool) && ['analyze','refresh'].includes(operation)) ? 'analysis' : 'image';
 }
-export function validateAndPlan(input:TaskSpec,version:string=studioPage(input.toolId)?studioWorkflowVersion(input.toolId):['revision','knit'].includes(input.toolId)?DIRECT_REDESIGN_VERSION:['sketch','region','swatch'].includes(input.toolId)?THREE_TOOLS_VERSION:WORKFLOW_VERSION):WorkflowPlan{
+const EXTENDED_SWATCH_VERSION='swatch-comparison-v1';
+const SOURCE_PRIORITY_VERSION='original-source-priority-v1';
+const sourcePriorityTools=new Set(['revision','knit','sketch','recolor','elements','region','swatch','tryon','white','photo','look','outfit']);
+const useDirectRedesign=(version:string,toolId:string)=>version===DIRECT_REDESIGN_VERSION
+ ||version===SOURCE_PRIORITY_VERSION&&['revision','knit'].includes(toolId);
+const modernOriginal=(version:string,toolId:string)=>version===THREE_TOOLS_VERSION||version===EXTENDED_SWATCH_VERSION
+ ||version===SOURCE_PRIORITY_VERSION&&['sketch','region','swatch'].includes(toolId);
+function defaultWorkflowVersion(spec:TaskSpec){
+ if(studioPage(spec.toolId))return studioWorkflowVersion(spec.toolId);
+ if(spec.toolId==='recolor'&&spec.mode!=='manual')return WORKFLOW_VERSION;
+ return sourcePriorityTools.has(spec.toolId)?SOURCE_PRIORITY_VERSION:WORKFLOW_VERSION;
+}
+function redesignVariantCount(spec:TaskSpec){
+ return spec.mode==='silhouette'&&['上传参考图','reference'].includes(String(spec.parameters.silhouetteSource))?1:6;
+}
+
+/** Describe the normal generation dialog without altering previously stored quotes. */
+export function generationQuantity(plan:WorkflowPlan){
+ const {spec,items,maxOutputCount}=plan,{toolId,mode,parameters,inputs,operation}=spec;
+ const fixed=(count:number)=>({recommended:count,minimum:count});
+ const comparison=(recommended:number,minimum=1)=>({recommended,minimum:Math.min(minimum,recommended)});
+ if(spec.outputSelection?.length||['retry','fill'].includes(operation)||items.some(item=>item.kind==='analysis'))return fixed(items.length);
+ if(toolId==='swatch'){
+  if(parameters.compareGoal!==undefined)return comparison(comparisonSamples(spec).length,2);
+  return parameters.fabricRecipe!==undefined?fixed(1):comparison(6);
+ }
+ if(toolId==='revision'||toolId==='knit')return comparison(redesignVariantCount(spec));
+ if(toolId==='outfit')return comparison(4);
+ if(toolId==='single-design'||toolId==='inspiration')return comparison(2);
+ if(toolId==='photo')return fixed(photoViews(parameters).length);
+ const fixedSet=['angle-display','series-design','detail-page','batch-tryon'].includes(toolId)
+  ||toolId==='pose-variants'&&(!!parameters.poseLibraryIds||inputs.some(input=>input.role==='poseReference'));
+ if(fixedSet)return fixed(maxOutputCount??items.length);
+ if(toolId==='look'&&mode==='lookbook'&&['generate','append'].includes(operation))return fixed(maxOutputCount??items.length);
+ return fixed(1);
+}
+
+export function validateAndPlan(input:TaskSpec,version:string=defaultWorkflowVersion(input)):WorkflowPlan{
  const page=studioPage(input.toolId,version);if(page)return studioPlan(page,TaskSpecSchema.parse(input),version);
  if(!input.inputs.length)bad('请添加至少一张图片');
- if(version===DIRECT_REDESIGN_VERSION&&!['revision','knit'].includes(input.toolId)||![WORKFLOW_VERSION,THREE_TOOLS_VERSION,DIRECT_REDESIGN_VERSION].includes(version)||version===THREE_TOOLS_VERSION&&!['sketch','region','swatch'].includes(input.toolId))bad('工作流版本不可用');
- const v2=version===THREE_TOOLS_VERSION;const spec=normalized(input,v2),p=spec.parameters,t=spec.toolId;let keys:string[]=['result'];const kind=outputKind(t,spec.operation);
+ const strictSources=version===SOURCE_PRIORITY_VERSION;
+ if(version===DIRECT_REDESIGN_VERSION&&!['revision','knit'].includes(input.toolId)||![WORKFLOW_VERSION,THREE_TOOLS_VERSION,DIRECT_REDESIGN_VERSION,EXTENDED_SWATCH_VERSION,SOURCE_PRIORITY_VERSION].includes(version)||version===THREE_TOOLS_VERSION&&!['sketch','region','swatch'].includes(input.toolId)||version===EXTENDED_SWATCH_VERSION&&(input.toolId!=='swatch'||input.parameters?.compareGoal===undefined)||strictSources&&!sourcePriorityTools.has(input.toolId))bad('工作流版本不可用');
+ const v2=modernOriginal(version,input.toolId);const spec=normalized(input,v2,strictSources),p=spec.parameters,t=spec.toolId;let keys:string[]=['result'];const kind=outputKind(t,spec.operation);
  if(t==='swatch' && p.compareOffset!==undefined && p.compareGoal===undefined)bad('缺少对照目标');
  const samples=t==='swatch' && p.compareGoal!==undefined?comparisonSamples(spec):undefined;
  if(kind==='analysis')keys=['analysis'];
- else if(['revision','knit'].includes(t)){const reference=spec.mode==='silhouette'&&['上传参考图','reference'].includes(String(p.silhouetteSource));keys=Array.from({length:reference?1:6},(_,i)=>`variant-${i+1}`);}
- else if(t==='swatch')keys=Array.from({length:Math.min(6,samples?.length??6)},(_,i)=>`swatch-${i+1}`);
+ else if(['revision','knit'].includes(t))keys=Array.from({length:redesignVariantCount(spec)},(_,i)=>`variant-${i+1}`);
+ else if(t==='swatch'){
+  const total=samples?.length??6;
+  const extended=version===EXTENDED_SWATCH_VERSION||strictSources&&samples&&(spec.outputSettings?.count??0)>6;
+  keys=Array.from({length:extended?total:Math.min(6,total)},(_,i)=>`swatch-${i+1}`);
+ }
  else if(t==='outfit')keys=Array.from({length:4},(_,i)=>`outfit-${i+1}`);
  else if(t==='photo'){if(!spec.inputs.some(i=>['front','back','detail','detailReferences'].includes(i.role)))bad('请添加至少一张实拍参考图');keys=photoViews(p);}
  else if(t==='look'&&spec.mode==='lookbook'&&['generate','append'].includes(spec.operation)){const runtime=createOriginal('look',{},()=>{throw new Error('offline')});const presets=runtime.original.LOOKBOOK_PRESETS;const item=presets.find((x:any)=>x.id===p.lookbookPreset||x.label===p.lookbookPreset||x.name===p.lookbookPreset||x.title===p.lookbookPreset)||presets[0];keys=item.poses.map((_:any,i:number)=>`pose-${i+1}`);}
@@ -191,17 +257,19 @@ export function validateAndPlan(input:TaskSpec,version:string=studioPage(input.t
    if(eligible.length<6)bad(`当前范围只剩 ${eligible.length} 个新组合，请调整探索范围`);
   }
  }
- return{spec,version,...(samples||settings||t==='photo'?{maxOutputCount}:{}),items:keys.map(key=>({key,operation:spec.operation,label:samples?samples[Number(key.slice(7))-1].label:key.includes('~')?'生成图 '+key.split('~')[1]:kind==='analysis'?'款式分析':key.startsWith('variant-')?'设计方案 '+key.split('-')[1]:key.startsWith('swatch-')?'小样方案 '+key.split('-')[1]:key.startsWith('outfit-')?'搭配方案 '+key.split('-')[1]:key.startsWith('pose-')?'套图 '+key.split('-')[1]:({front:'正面',back:'背面',side:'侧面',neck:'领口',cuff:'袖口',hem:'下摆',fabric:'面料',result:'生成结果'} as Record<string,string>)[key]||key,kind})),capabilities:kind==='analysis'?['vision']:['image-edit',...(version!==DIRECT_REDESIGN_VERSION&&!(t==='swatch'&&p.fabricRecipe)&&['revision','knit','swatch','sketch','elements'].includes(t)&&(!isGarmentSketch(spec)||spec.parameters.analyzeStructure===true&&!spec.parameters.confirmedAnalysis)&&!isSketchResultEdit(spec)&&!(t==='elements'&&['hd','preview_hd','preview_edit'].includes(spec.operation))?['vision']:[])]};
+ return{spec,version,...(samples||settings||t==='photo'?{maxOutputCount}:{}),items:keys.map(key=>({key,operation:spec.operation,label:samples?samples[Number(key.slice(7))-1].label:key.includes('~')?'生成图 '+key.split('~')[1]:kind==='analysis'?'款式分析':key.startsWith('variant-')?'设计方案 '+key.split('-')[1]:key.startsWith('swatch-')?'小样方案 '+key.split('-')[1]:key.startsWith('outfit-')?'搭配方案 '+key.split('-')[1]:key.startsWith('pose-')?'套图 '+key.split('-')[1]:({front:'正面',back:'背面',side:'侧面',neck:'领口',cuff:'袖口',hem:'下摆',fabric:'面料',result:'生成结果'} as Record<string,string>)[key]||key,kind})),capabilities:kind==='analysis'?['vision']:['image-edit',...(!useDirectRedesign(version,t)&&!(t==='swatch'&&p.fabricRecipe)&&['revision','knit','swatch','sketch','elements'].includes(t)&&(!isGarmentSketch(spec)||spec.parameters.analyzeStructure===true&&!spec.parameters.confirmedAnalysis)&&!isSketchResultEdit(spec)&&!(t==='elements'&&['hd','preview_hd','preview_edit'].includes(spec.operation))?['vision']:[])]};
 }
 // The client can preview the same canvas using its already-loaded source dimensions.
 export function autoCanvasHint(spec:TaskSpec){
- if(spec.outputSettings?.aspectRatio!=='auto')return;
+ if(!spec.outputSettings||spec.toolId==='outpaint')return;
  const input=motherInput(spec);
+ if(spec.toolId==='relight'&&input)return {inputId:input.inputId};
+ if(spec.outputSettings.aspectRatio!=='auto')return;
  if(!input || (['dynamic-tryon','virtual-fitting'].includes(spec.toolId) && spec.parameters.poseLibraryId) ||
     (spec.toolId==='hero-optimize' && canComposeWhiteHero(spec)))return;
  if(['inspiration','single-design'].includes(spec.toolId) && designCanvasAspect(spec)!=='auto')return;
  if(spec.toolId==='batch-tryon' && spec.inputs.filter(i=>i.role==='garment').length>1)return {perGarment:true};
- if(['relight','cutout'].includes(spec.toolId))return {inputId:input.inputId};
+ if(spec.toolId==='cutout')return {inputId:input.inputId};
  return {inputId:input.inputId,ratios:standardAspects};
 }
 
@@ -211,25 +279,28 @@ export function quotedImageCanvas(spec:TaskSpec){
  if(['single-design','inspiration'].includes(spec.toolId))return {...settings,aspectRatio:designCanvasAspect(spec)};
  // These workflows select an intermediate canvas from the uploaded geometry.
  // Only the requested resolution is known before the files arrive.
- if(['cutout','outpaint'].includes(spec.toolId)||studioEditGeometry(spec).sourceGeometry){
+ if(['cutout','outpaint','relight'].includes(spec.toolId)||studioEditGeometry(spec).sourceGeometry){
   return {...settings,aspectRatio:'auto'};
  }
  return settings;
 }
 
-export async function executeWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,services:WorkflowServices,callbacks:WorkflowCallbacks,runtimeOptions:{transportWatchdogMs?:number;signal?:AbortSignal;providerCapabilities?:readonly string[];knitAnalysis?:string;whiteRetryDelay?:(ms:number,signal?:AbortSignal)=>Promise<void>}={}):Promise<void>{
+type WorkflowRuntimeOptions={transportWatchdogMs?:number;signal?:AbortSignal;providerCapabilities?:readonly string[];knitAnalysis?:string;lookbookMaster?:WorkflowImage;whiteRetryDelay?:(ms:number,signal?:AbortSignal)=>Promise<void>};
+export async function executeWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,services:WorkflowServices,callbacks:WorkflowCallbacks,runtimeOptions:WorkflowRuntimeOptions={}):Promise<void>{
  const keep=plan.spec.keepDetails?.trim();
  if(!keep)return runWorkflow(plan,inputs,services,callbacks,runtimeOptions);
  const attach=(request:WorkflowRequest,note:string):WorkflowRequest=>({...request,
   prompt:request.prompt+'\n'+note,...(request.parts?{parts:[...request.parts,{text:note}]}:{})});
  return runWorkflow(plan,inputs,{
-  edit:request=>services.edit(attach(request,'主方案保留要求（请对照输入款图逐项保持）：'+keep)),
+  edit:request=>services.edit(attach(request,(plan.version===SOURCE_PRIORITY_VERSION
+   ?'在本次已选模式和图片分工允许的范围内，尽量保留下列额外细节：'
+   :'主方案保留要求（请对照输入款图逐项保持）：')+keep)),
   vision:request=>services.vision(attach(request,'设计师希望保留以下细节，请根据图片核对，以可见证据为准，保持原有输出格式：'+keep)),
  },callbacks,runtimeOptions);
 }
-async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,services:WorkflowServices,callbacks:WorkflowCallbacks,runtimeOptions:{transportWatchdogMs?:number;signal?:AbortSignal;providerCapabilities?:readonly string[];knitAnalysis?:string;whiteRetryDelay?:(ms:number,signal?:AbortSignal)=>Promise<void>}={}):Promise<void>{
+async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,services:WorkflowServices,callbacks:WorkflowCallbacks,runtimeOptions:WorkflowRuntimeOptions={}):Promise<void>{
  const original=(tool:string,overrides:Record<string,any>,fetcher:Function)=>createOriginal(tool,overrides,fetcher,{transportWatchdogMs:runtimeOptions.transportWatchdogMs??570000,...(tool==='elements'?{trackAsync:true}:{}),...(tool==='knit'&&callbacks.onKnitPerception?{onStateChange:(name:string,value:any)=>{if(name==='aiAnalysis'&&typeof value==='string'&&value.trim()&&plan.spec.mode!=='creative'&&value!==runtimeOptions.knitAnalysis)callbacks.onKnitPerception?.(value);}}:{})});
- if(!plan.version)bad('工作流版本不可用');const v2=plan.version===THREE_TOOLS_VERSION;const checked=validateAndPlan(plan.spec,plan.version);if(checked.items.length!==plan.items.length||checked.items.some((item,index)=>['key','operation','label','kind'].some(field=>item[field as keyof typeof item]!==plan.items[index]?.[field as keyof typeof item])))bad('工作流报价版本已失效');
+ if(!plan.version)bad('工作流版本不可用');const strictSources=plan.version===SOURCE_PRIORITY_VERSION;const v2=modernOriginal(plan.version,plan.spec.toolId);const checked=validateAndPlan(plan.spec,plan.version);if(checked.items.length!==plan.items.length||checked.items.some((item,index)=>['key','operation','label','kind'].some(field=>item[field as keyof typeof item]!==plan.items[index]?.[field as keyof typeof item])))bad('工作流报价版本已失效');
  const page=studioPage(checked.spec.toolId,checked.version);if(page)return executeStudioPage(page,checked,inputs,services,callbacks,runtimeOptions.signal);
  const settings=plan.spec.outputSettings;
  if(settings && plan.items.some(item=>item.key.includes('~'))){
@@ -260,8 +331,10 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
    const ratio=requestedRatio??(plan.spec.toolId==='swatch'?'1:1':String(config.aspectRatio??'3:4'));
    const result=await originalEdit({...request,...(sourceImage?{resolvedMotherAspect:ratio}:{}),aspectRatio:ratio,outputAspectRatio:ratio,generationConfig:{...generation,imageConfig:{...config,imageSize:settings.resolution,aspectRatio:ratio}}});
    if(plan.spec.toolId==='region'){
-    const {width,height}=await validateImage(result.bytes,result.mime);
-    if(Math.max(width,height)<parseInt(settings.resolution,10)*1024)undersizedRegionItems.add(request.itemKey??'result');
+    const {width,height}=await validateOutputImage(result.bytes,result.mime);
+    const [expectedWidth,expectedHeight]=result.providerCanvas?.split('x').map(Number)??[];
+    const expectedLongEdge=expectedWidth&&expectedHeight?Math.max(expectedWidth,expectedHeight):parseInt(settings.resolution,10)*1024;
+    if(Math.max(width,height)<expectedLongEdge)undersizedRegionItems.add(request.itemKey??'result');
    }
    return result;
   }};
@@ -295,14 +368,14 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
  const start=async(key:string)=>{if(!started.has(key)){await callbacks.onItemStart(key);started.add(key);}};
  const fail=async(key:string,e:any)=>{if(done.has(key))return;errors.set(key,e);await callbacks.onItemFailed(key,{code:(typeof e?.code==='string'?e.code:undefined)||(/^PROVIDER_[A-Z_]+$/.test(String(e?.message))?String(e.message):'WORKFLOW_FAILED'),message:(String(e?.code||'').startsWith('PROVIDER_')||(v2&&t==='region'&&e instanceof ApiError&&e.code==='REGION_TOO_SMALL')||e?.code==='VARIANT_DEDUP_INSUFFICIENT')?String(e.message):'本项未能完成，请检查图片和参数后重试',...(/^PROVIDER_[A-Z_]+$/.test(String(e?.code))&&e?.diagnostic?{diagnostic:e.diagnostic}:{})});done.add(key);};
  if(t==='swatch' && p.fabricRecipe!==undefined){
-  const r=fabricRecipe(s), samples=p.compareGoal!==undefined?comparisonSamples(s):undefined;
-  const fixed=samples?undefined:await fabricRequest(s,inputs);
+  const r=fabricRecipe(s), samples=p.compareGoal!==undefined?comparisonSamples(s,strictSources):undefined;
+  const fixed=samples?undefined:await fabricRequest(s,inputs,undefined,strictSources);
   await runImageBatch(plan.items,async item=>{
    checkAbort();
    try{
     await start(item.key);
     const sample=samples?.[Number(item.key.slice(7))-1];
-    const request=fixed??await fabricRequest(s,inputs,sample);
+    const request=fixed??await fabricRequest(s,inputs,sample,strictSources);
     const metadata=sample?{label:sample.label,plan:{fabricRecipe:sample.recipe,density:sample.density,comparisonTotal:Number(p.compareOffset??0)+samples!.length}}:{label:r.structure+' · '+r.pattern};
     if(sample) await callbacks.onItemMetadata?.(item.key,metadata);
     const image=await services.edit({...request,itemKey:item.key,recoveryMode:'passthrough',signal:runtimeOptions.signal});
@@ -312,7 +385,7 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
   },runtimeOptions.signal);
   return;
  }
- if(plan.version===DIRECT_REDESIGN_VERSION){
+ if(useDirectRedesign(plan.version,t)){
   const style=get('styleImage'),fabric=get('materialImage');
   const labels=redesignLabels(s,style,fabric);
   await runImageBatch(plan.items,async item=>{
@@ -321,7 +394,7 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
    try{
     await start(item.key);
     await callbacks.onItemMetadata?.(item.key,{label});
-    const request=directRedesignRequest(s,label,source!,style,fabric);
+    const request=directRedesignRequest(s,label,source!,style,fabric,strictSources);
     const image=await services.edit({...request,itemKey:item.key,recoveryMode:'passthrough',signal:runtimeOptions.signal});
     checkAbort();
     await callbacks.onItemComplete(item.key,{...image,metadata:{label}});
@@ -338,6 +411,19 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
   const promise=(async()=>{
    const raw=body.contents?.flatMap((x:any)=>x.parts||[])||[],parts:WorkflowPart[]=raw.filter((v:any)=>v.text!==undefined||v.inlineData).map((v:any)=>v.inlineData?{image:inlineImage(v.inlineData.data)}:{text:v.text});
    const cfg=body.generationConfig||{};
+   if(strictSources&&cfg.responseModalities?.includes('IMAGE')){
+    if(t==='recolor'&&s.mode==='manual')for(const part of parts)if('text'in part){
+     part.text=part.text
+      .replace(/^2\. STRATEGY - [\s\S]*?(?=\n3\. SCOPE:)/m,'2. MANUAL COLOR REPLACEMENT: Apply each listed rule to matching yarn, fabric, or trim in the original image within the selected scope. Leave unmatched colors and materials unchanged. Evaluate all rules against original colors before applying any replacement. Additional notes only describe how to render the listed changes; the source and target colors in the rules control the mapping.')
+      .replace('SCOPE: Harmoniously style the entire coordinated outfit as instructed.','SCOPE: Search all garments in the outfit for the listed source colors and replace only those matches.');
+    }
+    if(t==='white')for(const part of parts)if('text'in part){
+     part.text=part.text.replace(
+      'WATERMARK REMOVAL (URGENT): CRITICAL: Completely remove any visible watermarks, logos, text overlays, date stamps, or translucent text from both the clothing surface and the background. The final result must be clean and unbranded.',
+      'WATERMARK REMOVAL: Remove photo overlays such as printing dates, floating captions and translucent watermarks. Preserve garment details such as woven labels, printed graphics, embroidered logos and branded hardware, even when a photo overlay crosses them.',
+     );
+    }
+   }
    if(t==='swatch'&&requestedRatio&&requestedRatio!=='1:1'&&cfg.responseModalities?.includes('IMAGE')){
     for(const part of parts)if('text'in part){
      part.text=part.text.replace('1:1正方形的真实毛织小样产品摄影',requestedRatio+'画幅的真实毛织小样产品摄影').replace('约占画面90%','方形织片在画面短边方向约占90%，在长边方向自然留白');
@@ -351,20 +437,71 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
     parts.push({text:'本次改款的工艺与保留要求：'+p.revisionConstraints+'。在本次已选改款方向内执行，在所有方案中保持这些细节可辨认，不将文字绘制到图片上。'});
    }
    if(t==='elements'&&s.operation==='generate'&&cfg.responseModalities?.includes('IMAGE')){
-    const guidance=elementsGuidance(p);if(guidance)parts.push({text:guidance});
+    const guidance=elementsGuidance(strictSources&&p.elementPlacementPoint?{...p,elementPlacement:''}:p);if(guidance)parts.push({text:guidance});
+    if(strictSources&&(p.elementPlacementPoint||p.elementPlacement)){
+     const placement=p.elementPlacementPoint?'基图上的点选位置是唯一的放置依据。':'所选目标部位是唯一的放置依据。';
+     parts.push({text:placement+'设计描述和元素参考图只说明该位置所加元素的外观、材质和形状，不改变所选位置。'});
+    }
     const references=all.elementReferenceImage||[],descriptions=json(p.elementReferences,[]);let imageNumber=parts.filter(part=>'image'in part).length;
     for(const reference of references){const description=descriptions.find((entry:any)=>entry.imageId===reference.id)?.description;parts.push({text:`图${++imageNumber}仅作为待添加元素的外观、形态、材质和工艺参考。${description?`该图的元素说明：${description}。`:''}第一张图片是唯一的服装基图；仅提取参考图中与用户要求相关的元素，按指定部位自然融合，不复制参考图的服装、人物、背景、布局或无关文字，不改变基图其他内容。`},{image:{bytes:Buffer.from(reference.data,'base64'),mime:reference.mimeType}});}
-    if(p.elementPlacementPoint){const point=JSON.parse(String(p.elementPlacementPoint));parts.push({text:`图${++imageNumber}是第一张服装基图的临时位置示意副本，粉红十字圆圈对应用户点选位置（横向${Math.round(point.x*100)}%，纵向${Math.round(point.y*100)}%）。仅参考标记中心附近的位置来布置元素，结合目标部位和设计要求自然调整范围；这不是严格框选或像素蒙版。以无标记的图1作为最终画面依据，输出必须完全去除粉红十字、圆圈和白色描边，绝不把标记当成服装元素。`},{image:await elementsPointLocator(source!,String(p.elementPlacementPoint))});}
+    if(p.elementPlacementPoint){
+     const point=JSON.parse(String(p.elementPlacementPoint));
+     const location=strictSources
+      ?'以标记中心为元素的锚点，形状和大小沿该处衣片的缝线自然适配。若文字提到其他位置，仍在标记处放置。'
+      :'仅参考标记中心附近的位置来布置元素，结合目标部位和设计要求自然调整范围；这不是严格框选或像素蒙版。';
+     parts.push({text:`图${++imageNumber}是第一张服装基图的临时位置示意副本，粉红十字圆圈对应用户点选位置（横向${Math.round(point.x*100)}%，纵向${Math.round(point.y*100)}%）。${location}以无标记的图1作为最终画面依据，输出必须完全去除粉红十字、圆圈和白色描边，绝不把标记当成服装元素。`},{image:await elementsPointLocator(source!,String(p.elementPlacementPoint))});
+    }
    }
    if(t==='tryon'&&cfg.responseModalities?.includes('IMAGE')&&p.swatchMeasurement){
     const crop=json(p.swatchCrop,null),view=crop&&{...crop,width:crop.width??crop.w,height:crop.height??crop.h};
     for(const part of parts)if('text'in part)part.text=measuredPrompt(part.text,json(p.swatchMeasurement,{}),view,Number(p.scale));
    }
    if(t==='tryon'&&cfg.responseModalities?.includes('IMAGE')&&p.garmentRegion){
-    parts.push({text:'图3是图1的应用位置示意副本。框内目标衣片以文字部位及其裁片接缝为边界，仅向该衣片转移图2的面料；框外衣片、辅料和原款结构应保留。若换了模特或构图，先定位同一裁片。输出不得带定位框。'},
+    if(strictSources)for(const part of parts)if('text'in part){
+     part.text=part.text.replace(/【应用范围】[^\n]*/, ()=>'【应用范围】以位置示意图框中的衣片为唯一目标。仅向该衣片转移面料，保持相邻衣片和辅料。'+(p.customScope?'目标衣片的辅助名称：'+p.customScope+'。':''));
+    }
+    const scopeText=strictSources
+     ?'图3是图1的应用位置示意副本。框选确定唯一目标衣片，接缝界定实际边缘。文字部位只在换模特或构图时帮助辨认同一裁片，不扩大范围。仅转移图2的面料，保留框外衣片、辅料和原款结构。输出不得带定位框。'
+     :'图3是图1的应用位置示意副本。框内目标衣片以文字部位及其裁片接缝为边界，仅向该衣片转移图2的面料；框外衣片、辅料和原款结构应保留。若换了模特或构图，先定位同一裁片。输出不得带定位框。';
+    parts.push({text:scopeText},
      {image:await tryonTargetGuide(get('garment')!,JSON.parse(String(p.garmentRegion)))});
    }
+   if(strictSources&&t==='tryon'&&p.notes&&cfg.responseModalities?.includes('IMAGE')){
+    for(const part of parts)if('text'in part)part.text=part.text.replace('【补充要求】','【面料效果补充】只在本次目标衣片上完善此前未规定的表现，服装原款结构、范围、色彩策略、标定尺寸和展示方式遵循上面的选择。');
+   }
    if(t==='look'&&cfg.responseModalities?.includes('IMAGE')){
+    const book=strictSources?parts.find((part):part is {text:string}=>'text'in part&&part.text.startsWith('[LOOKBOOK BATCH ')):undefined;
+    if(book){
+     const master=book.text.startsWith('[LOOKBOOK BATCH 1/');
+     const referenceMap=/REFERENCE MAP:\n([\s\S]+?)\nIDENTITY:/;
+     const entries=book.text.match(referenceMap)?.[1].trim().split('\n')??[];
+     const sentImages=parts.filter((part):part is {image:WorkflowImage}=>'image'in part);
+     const retained=master?entries.map((entry,index)=>({entry,image:sentImages[index].image}))
+      .filter(({entry})=>!entry.includes(': GARMENT DETAIL:'))
+      :entries.slice(0,2).map((entry,index)=>({entry,image:sentImages[index].image}));
+     const references=[
+      ...json(p.detailReferences,[]).map((ref:{imageId:string;part:string})=>({
+       label:'GARMENT DETAIL ('+ref.part+'): preserve matching visible construction, pattern and texture.',
+       image:all.detailReferences?.find(image=>image.id===ref.imageId),
+      })),
+      {label:'GARMENT DETAIL: preserve visible fabric texture, pattern and construction.',image:get('garmentDetail')},
+      {label:'GARMENT BACK: use rear structure and details only where the back is visible.',image:get('garmentBack')},
+     ];
+     const pose=book.text.match(/^REQUESTED POSE: (.+)$/m)?.[1]??'';
+     if(!master&&/from behind|back view|rear view|back facing|背/.test(pose))references.unshift(references.pop()!);
+     for(const {label,image} of references){
+      if(!image||retained.length>=4)continue;
+      retained.push({entry:'Image '+(retained.length+1)+': '+label,image:inlineImage(image.data)});
+     }
+     book.text=book.text.replace(referenceMap,()=>'REFERENCE MAP:\n'+retained.map(({entry})=>entry).join('\n')+'\nIDENTITY:');
+     if(!master){
+      book.text=book.text
+       .replace(/^IDENTITY: .+$/m,'IDENTITY: Preserve the person established in Image 1.')
+       .replace('Original garment and model references reinforce their respective identities; never replace unrelated elements from the master.','The original garment and detail references preserve the clothing only. The master establishes identity, styling, background and lighting.')
+       .replace('Use the explicitly numbered ENVIRONMENT reference for the setting; ignore the pose of any person shown in it.','Use the background and lighting already established in Image 1.');
+     }
+     parts.splice(0,parts.length,book,...retained.map(({image})=>({image})));
+    }
     const hasModel=!!get('modelImage'),scene=get('sceneImage');
     for(const part of parts){
      if(!('text'in part))continue;
@@ -381,7 +518,7 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
      }
     }
     const back=get('garmentBack');
-    if(back){
+    if(back&&!book){
      const number=parts.filter(part=>'image'in part).length+1;
      parts.push({text:`Image ${number}: GARMENT BACK. Use only as evidence of rear construction, pattern and fabric wherever the back is visible. Keep the requested camera angle and pose; do not copy this reference's wearer or background.`},{image:inlineImage(back.data)});
     }
@@ -390,9 +527,11 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
     if(parts[1]&&'text'in parts[1]&&parts[1].text.startsWith('细节实拍：')&&parts.filter(part=>'image'in part).length>1){
      parts[1].text+='。图1是本次相机要拍摄的部位。逐项保留图1清楚可见的色带、收边、针法、纹理与辅料。整款远景只供辨认该部位和相邻衣片；两图的局部颜色或工艺不一致时，以图1的近拍为准。';
     }
+    if(strictSources&&p.notes)parts.push({text:'补充说明只细化已选视角下的拍摄呈现，保持该视角和已有实拍中可确认的服装结构、颜色、工艺与辅料。'});
     parts.push({text:PHOTO_GARMENT_ONLY});
    }if(['white','look','photo'].includes(t)&&cfg.responseModalities?.includes('IMAGE')){
-    const refs=json(p.detailReferences,[]);
+    const refs=strictSources&&t==='look'&&s.mode==='lookbook'&&parts.some(part=>'text'in part&&part.text.startsWith('[LOOKBOOK BATCH '))
+     ?[]:json(p.detailReferences,[]);
     if(refs.length){
      const bootstrap=t==='photo'&&!get('front')&&!get('back')&&!get('detail')?refs[0]:undefined;
      if(supplementalPhotoProof)for(const part of parts)if('text'in part)part.text=part.text.replace(/【证据约束】[^\n]*/, '【证据约束】这个部位有用户实拍参考，优先采用标注为该部位的细节图。其他部位只维持同一服装的整体结构。');
@@ -410,6 +549,9 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
      }
     }
    }if(v2&&t==='sketch'&&cfg.responseModalities?.includes('IMAGE')&&s.operation==='generate'){const first=parts.find((x):x is {image:WorkflowImage}=>'image'in x);if(first){const canvas=await standardSketchCanvas(first.image,requestedRatio);first.image=canvas.image;cfg.imageConfig={...cfg.imageConfig,aspectRatio:canvas.aspectRatio};}}
+   if(strictSources&&t==='outfit'&&s.mode==='outfit'&&cfg.responseModalities?.includes('IMAGE')){
+    parts.push({text:'图1原款保留原有面料、配色与实际缝制或印制的标识。搭配色和补充要求只控制其他搭配单品及穿搭方式。背景设置只控制环境与画面点缀，原衣和配套衣物的设计应保持独立。'});
+   }
    if(t==='tryon' && p.presentation==='模特上身' && cfg.responseModalities?.includes('IMAGE')){
     const model=get('modelImage');
     if(model || p.poseLibraryId){
@@ -428,13 +570,22 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
    const isEdit=cfg.responseModalities?.includes('IMAGE');
    if(!isEdit){try{if(v2)checkAbort();let text=await services.vision(currentKey?{...request,itemKey:currentKey}:request);if(['revision','knit'].includes(t)&&s.operation!=='retry'&&!(t==='knit'&&s.mode==='color'&&(request.generationConfig?.responseSchema as any)?.type!=='ARRAY')&&!(s.mode==='silhouette'&&(t==='knit'||['上传参考图','reference'].includes(String(p.silhouetteSource))))){try{const value=JSON.parse(text);const candidates=Array.isArray(value)?value:value?.suggestions;if(Array.isArray(candidates)){const distinct=uniqueVariants(candidates,json(p.history,[]).map((x:any)=>x.label));if(distinct.length<6){visionError=variantShortage(distinct.length);text=JSON.stringify(Array.isArray(value)?[]:{...value,suggestions:[]});}else text=JSON.stringify(Array.isArray(value)?distinct.slice(0,6):{...value,suggestions:distinct.slice(0,6)});}}catch{/* Original parser handles malformed responses. */}}if(t==='elements'&&elementsTarget){try{const parsed=JSON.parse(text);if(Array.isArray(parsed.suggestions)&&parsed.suggestions.length&&parsed.suggestions.every((v:any)=>typeof v==='string'))elementAutoAnalysis={...(typeof parsed.category==='string'?{category:parsed.category}:{}),...(typeof parsed.fabric==='string'?{fabric:parsed.fabric}:{}),suggestions:parsed.suggestions};}catch{}}if(v2)checkAbort();if(t==='production')verifyOriginalProductionAnalysis(runtime.original,text);return{ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{text}]}}]})};}catch(e){visionError=e;return{ok:false,status:400,json:async()=>({error:{message:'分析服务未完成'}})};}}
    const variantIndex=scope?.variantIndex??editIndex;const key=currentKey||(['photo'].includes(t)?photoViews(p)[editIndex]:['revision','knit'].includes(t)?`variant-${editIndex+1}`:t==='look'&&s.mode==='lookbook'&&['generate','append'].includes(s.operation)?`pose-${editIndex+1}`:'result');editIndex++;
-   if(!plan.items.some(x=>x.key===key))return{ok:false,status:400,json:async()=>({error:{message:'此项未选择'}})};
+   if(!plan.items.some(x=>x.key===key)){
+    // The original Lookbook runtime seeds dependent poses through its first
+    // response. Supply the already-delivered master without starting an item.
+    const master=t==='look'&&s.mode==='lookbook'&&key==='pose-1'?runtimeOptions.lookbookMaster:undefined;
+    if(master){
+     const reference=await providerReferenceImage(master);
+     return{ok:true,status:200,json:async()=>({candidates:[{content:{parts:[{inlineData:{data:Buffer.from(reference.bytes).toString('base64'),mimeType:reference.mime}}]}}]})};
+    }
+    return{ok:false,status:400,json:async()=>({error:{message:'此项未选择'}})};
+   }
    const variantCount=s.mode==='silhouette'&&['上传参考图','reference'].includes(String(p.silhouetteSource))?1:6;const variantLabel=['revision','knit'].includes(t)?runtime.states.results?.variants?.slice(-variantCount)[variantIndex]?.label:undefined;
    if(typeof variantLabel==='string')await callbacks.onItemMetadata?.(key,{label:variantLabel});
    await start(key);
    const compatibility=request.compatibilityProfile?{compatibilityProfile:request.compatibilityProfile,originalTemperature:cfg.temperature,sampling:'model_default',equivalent:false}:undefined;
    const transportDiagnostic={...(compatibility?{imageSamplingCompatibility:compatibility}:{}),...(regionMaskDiagnostic?{regionMask:regionMaskDiagnostic}:{})};if(Object.keys(transportDiagnostic).length)await callbacks.onItemMetadata?.(key,{providerDiagnostic:transportDiagnostic});
-   try{if(v2||t==='white')checkAbort();if(t==='white')whiteEditAttempts++;const pureWhite=t==='white'&&p.background==='纯净白底';const candidate=await services.edit({...request,itemKey:key,recoveryMode:hold||pureWhite||['sketch','region','outfit'].includes(t)?'requires_inputs':'passthrough'});if(v2)checkAbort();const image=pureWhite?await finishWhiteBackdrop(candidate):candidate;const output={inlineData:{data:Buffer.from(image.bytes).toString('base64'),mimeType:image.mime}};if(t==='elements'&&s.operation!=='hd')elementsTarget={itemKey:key,sha256:createHash('sha256').update(image.bytes).digest('hex')};if(!hold)await success(key,image,{...(elementsTarget?{enrichment:{status:'pending',sha256:elementsTarget.sha256}}:{}),...(Object.keys(transportDiagnostic).length?{providerDiagnostic:transportDiagnostic}:{}),label:variantLabel||app?.results?.variants?.filter((x:any)=>x.isLoading)?.[0]?.label||app?.generatingLabel||key});return{ok:true,status:200,json:async()=>({candidates:[{content:{parts:[output]}}]})};}
+   try{if(v2||t==='white')checkAbort();if(t==='white')whiteEditAttempts++;const pureWhite=t==='white'&&p.background==='纯净白底';const candidate=await services.edit({...request,itemKey:key,recoveryMode:hold||pureWhite||['sketch','region','outfit'].includes(t)?'requires_inputs':'passthrough'});if(v2)checkAbort();const image=pureWhite?await finishWhiteBackdrop(candidate):candidate;const transport=t==='look'&&s.mode==='lookbook'&&key==='pose-1'&&plan.items.length>1?await providerReferenceImage(image):image;const output={inlineData:{data:Buffer.from(transport.bytes).toString('base64'),mimeType:transport.mime}};if(t==='elements'&&s.operation!=='hd')elementsTarget={itemKey:key,sha256:createHash('sha256').update(image.bytes).digest('hex')};if(!hold)await success(key,image,{...(elementsTarget?{enrichment:{status:'pending',sha256:elementsTarget.sha256}}:{}),...(Object.keys(transportDiagnostic).length?{providerDiagnostic:transportDiagnostic}:{}),label:variantLabel||app?.results?.variants?.filter((x:any)=>x.isLoading)?.[0]?.label||app?.generatingLabel||key});return{ok:true,status:200,json:async()=>({candidates:[{content:{parts:[output]}}]})};}
    catch(e){
     if(t==='white'&&whiteRetryable(e)&&whiteEditAttempts<5){
      errors.set(key,e);cache.delete(digest);
@@ -460,7 +611,7 @@ async function runWorkflow(plan:WorkflowPlan,inputs:Map<string,WorkflowImage>,se
       sketchView:map(p.sketchView,{'半幅前片 · 对称补全':'half','完整设计 · 按原稿':'full','自动判断':'auto'}),
       referenceSubject:map(p.referenceSubject,{'只取上装':'top','只取下装':'bottom','只取裙装':'dress','面料特写':'fabric','匹配手绘品类':'auto'}),
     })):undefined;
-   const request=await garmentSketchRequest(get,p,analysis);
+   const request=await garmentSketchRequest(get,p,analysis,strictSources);
    checkAbort();
    const image=await services.edit({...request,itemKey:key,recoveryMode:'passthrough',signal:runtimeOptions.signal});
    checkAbort();

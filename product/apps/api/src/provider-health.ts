@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {pool,tx,type DB} from '@zhixu/db';
 import {audit,fail} from './security.js';
-import {supportsRole,type ProviderRole} from './provider-routing.js';
+import {supportsRole,type ProviderAdmission,type ProviderRole} from './provider-routing.js';
 
 // No row means normal admission. A failed version is shared by all API nodes and
 // workers, but its image and recognition endpoints can recover independently.
@@ -37,30 +38,41 @@ export async function noteProviderOutage(id:string,role:ProviderRole,error:unkno
       last_error=EXCLUDED.last_error,failed_at=now(),probe_id=NULL,probe_until=NULL`,[id,role,cooldownMs(error),reason]));
 }
 
-export async function withProviderHealth<T>(id:string,role:ProviderRole,call:()=>Promise<T>):Promise<T>{
+export async function withProviderHealth<T>(id:string,role:ProviderRole,call:()=>Promise<T>,admission:ProviderAdmission={}):Promise<T>{
   const params=[id,role];
-  const {rows:[state]}=await pool.query(`
-    SELECT p.role IS NOT NULL AS paused,h.role IS NOT NULL AS tracked,
-      h.retry_at<=now() AND (h.probe_until IS NULL OR h.probe_until<=now()) AS due
-    FROM (VALUES($1::uuid,$2::text)) k(id,role)
-    LEFT JOIN provider_channel_health h ON (h.provider_version_id,h.role)=(k.id,k.role)
-    LEFT JOIN provider_channel_pauses p ON (p.provider_version_id,p.role)=(k.id,k.role)`,params);
-  if(state.paused)throw Object.assign(new Error('渠道已暂停接单'),{code:'PROVIDER_CHANNEL_PAUSED'});
+  const deadline=Date.now()+600000;
   let probe:string|undefined,heartbeat:ReturnType<typeof setInterval>|undefined;
-  if(state.tracked){
+  while(true){
+    if(admission.signal?.aborted)throw new Error('CANCELLED');
+    const {rows:[state]}=await pool.query(`
+      SELECT p.role IS NOT NULL AS paused,h.role IS NOT NULL AS tracked,
+        h.retry_at>now() AS cooling,h.probe_until>now() AS probing
+      FROM (VALUES($1::uuid,$2::text)) k(id,role)
+      LEFT JOIN provider_channel_health h ON (h.provider_version_id,h.role)=(k.id,k.role)
+      LEFT JOIN provider_channel_pauses p ON (p.provider_version_id,p.role)=(k.id,k.role)`,params);
+    if(state.paused)throw Object.assign(new Error('渠道已暂停接单'),{code:'PROVIDER_CHANNEL_PAUSED'});
+    if(!state.tracked)break;
+    if(state.cooling)throw Object.assign(new Error('该渠道正在冷却，请稍后再试'),{code:'PROVIDER_CHANNEL_COOLDOWN'});
     const token=randomUUID();
-    const claimed=state.due&&await pool.query(`
+    const claimed=!state.probing&&await pool.query(`
       UPDATE provider_channel_health SET probe_id=$3,probe_until=now()+interval '90 seconds'
       WHERE provider_version_id=$1 AND role=$2 AND retry_at<=now()
         AND (probe_until IS NULL OR probe_until<=now()) RETURNING probe_id`,[...params,token]);
-    if(!claimed?.rowCount)throw Object.assign(new Error('该渠道正在恢复，请稍后再试'),{code:'PROVIDER_CHANNEL_COOLDOWN'});
-    probe=token;
+    if(claimed&&claimed.rowCount){probe=token;break;}
+    // Only the last usable route waits. Other channels can serve the request
+    // immediately while the shared lease prevents duplicate recovery probes.
+    if(!admission.waitForProbe||Date.now()>=deadline)
+      throw Object.assign(new Error('该渠道正在恢复，请稍后再试'),{code:'PROVIDER_CHANNEL_COOLDOWN',probeInProgress:true});
+    await delay(500,undefined,{signal:admission.signal});
+  }
+  if(probe){
     heartbeat=setInterval(()=>void record(pool.query(`
       UPDATE provider_channel_health SET probe_until=now()+interval '90 seconds'
-      WHERE provider_version_id=$1 AND role=$2 AND probe_id=$3 AND probe_until>now()`,[...params,token])),30000);
+      WHERE provider_version_id=$1 AND role=$2 AND probe_id=$3 AND probe_until>now()`,[...params,probe])),30000);
     heartbeat.unref();
   }
   try{
+    if(admission.signal?.aborted)throw new Error('CANCELLED');
     const result=await call();
     if(probe)await record(pool.query('DELETE FROM provider_channel_health WHERE provider_version_id=$1 AND role=$2 AND probe_id=$3',[...params,probe]));
     return result;

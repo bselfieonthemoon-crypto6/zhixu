@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'studio_select.dart';
+import 'studio_theme.dart';
 import 'dialog_buttons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -170,6 +171,7 @@ Future<GenerationOrder?> reviewGeneration(
   String submit = '确认提交',
   bool fixedOutput = false,
   bool discoverCount = false,
+  Map<String, dynamic>? preferredOutput,
   Map<String, double> inputAspects = const {},
   required Future<Map<String, dynamic>> Function(Map<String, dynamic>) price,
 }) async {
@@ -209,6 +211,7 @@ Future<GenerationOrder?> reviewGeneration(
       description: description,
       price: price,
       discoverCount: discoverCount,
+      preferredOutput: preferredOutput,
       inputAspects: inputAspects,
       submit: submit,
     ),
@@ -219,6 +222,7 @@ class _OutputDialog extends StatefulWidget {
   const _OutputDialog({
     required this.spec,
     required this.discoverCount,
+    required this.preferredOutput,
     required this.inputAspects,
     required this.description,
     required this.price,
@@ -226,6 +230,7 @@ class _OutputDialog extends StatefulWidget {
   });
   final Map<String, dynamic> spec;
   final bool discoverCount;
+  final Map<String, dynamic>? preferredOutput;
   final Map<String, double> inputAspects;
   final String description, submit;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) price;
@@ -257,7 +262,7 @@ String _autoAspectLabel(dynamic hint, Map<String, double> inputs) {
 }
 
 class _OutputDialogState extends State<_OutputDialog> {
-  int count = 1, maxCount = 1, revision = 0;
+  int count = 1, minCount = 1, maxCount = 1, revision = 0;
   String resolution = '1K', ratio = 'auto';
   bool get lookbookSet =>
       widget.spec['toolId'] == 'look' &&
@@ -269,36 +274,68 @@ class _OutputDialogState extends State<_OutputDialog> {
         'detail-page',
         'series-design',
         'batch-tryon',
+        'photo',
+        'angle-display',
       }.contains(widget.spec['toolId']) ||
       (widget.spec['toolId'] == 'pose-variants' &&
           (widget.spec['parameters']?['poseLibraryIds'] != null ||
               (widget.spec['inputs'] as List? ?? []).any(
                 (i) => i['role'] == 'poseReference',
               )));
-  bool get discoverCount => widget.discoverCount || fullDelivery;
+  bool get discoverCount =>
+      widget.discoverCount ||
+      fullDelivery ||
+      const {
+        'revision',
+        'knit',
+        'outfit',
+        'swatch',
+      }.contains(widget.spec['toolId']);
   GenerationOrder? order;
   String? error;
 
   @override
   void initState() {
     super.initState();
+    final saved = widget.preferredOutput;
+    if (widget.spec['toolId'] == 'white' &&
+        widget.spec['operation'] == 'generate' &&
+        saved != null) {
+      final savedResolution = saved['resolution'];
+      final savedRatio = saved['aspectRatio'];
+      if (const {'1K', '2K', '4K'}.contains(savedResolution)) {
+        resolution = savedResolution as String;
+      }
+      if (const {
+        'auto',
+        '2:3',
+        '3:2',
+        '1:1',
+        '3:4',
+        '9:16',
+        '16:9',
+      }.contains(savedRatio)) {
+        ratio = savedRatio as String;
+      }
+    }
     if (const {
       'single-design',
       'inspiration',
     }.contains(widget.spec['toolId'])) {
       count = 2;
-      maxCount = 4;
+      maxCount = 2;
       resolution = '2K';
       discovered = true;
     }
     if (widget.spec['parameters']?['fabricRecipe'] != null &&
-        widget.discoverCount) {
+        widget.spec['parameters']?['compareGoal'] == null) {
       discovered = true;
     }
     refresh();
   }
 
   bool discovered = false;
+  bool receivedQuantity = false;
 
   Future<void> refresh() async {
     final current = ++revision;
@@ -319,10 +356,29 @@ class _OutputDialogState extends State<_OutputDialog> {
       final quote = await widget.price(spec);
       if (!mounted || current != revision) return;
       final quotedCount = (quote['items'] as List?)?.length ?? 0;
-      maxCount = (quote['maxOutputCount'] as int?) ?? math.max(1, quotedCount);
+      final quantity = quote['outputQuantity'];
+      final recommended = quantity is Map ? quantity['recommended'] : null;
+      if (!receivedQuantity && recommended is int && recommended > 0) {
+        maxCount = recommended;
+        minCount = (quantity['minimum'] as int? ?? recommended).clamp(
+          1,
+          maxCount,
+        );
+        receivedQuantity = true;
+        if (count != maxCount) {
+          count = maxCount;
+          discovered = true;
+          await refresh();
+          return;
+        }
+      }
       if (discoverCount && !discovered) {
         discovered = true;
-        count = quotedCount.clamp(1, maxCount);
+        if (!receivedQuantity) {
+          maxCount = math.max(1, quotedCount);
+          minCount = fullDelivery ? maxCount : 1;
+          count = maxCount;
+        }
         await refresh();
         return;
       }
@@ -369,6 +425,54 @@ class _OutputDialogState extends State<_OutputDialog> {
           },
   );
 
+  Widget quantityControl(BuildContext context) {
+    void change(int next) {
+      count = next;
+      refresh();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        Text('生成数量', style: Theme.of(context).textTheme.labelLarge),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: StudioStyle.controlFill,
+            borderRadius: BorderRadius.circular(StudioStyle.controlRadius),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: '增加一张',
+                onPressed: count < maxCount ? () => change(count + 1) : null,
+                icon: const Icon(Icons.add),
+              ),
+              Expanded(
+                child: Text(
+                  '$count 张',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: '减少一张',
+                onPressed: count > minCount ? () => change(count - 1) : null,
+                icon: const Icon(Icons.remove),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          minCount > 1
+              ? '推荐 $maxCount 张，至少保留 $minCount 张作对照。'
+              : '推荐 $maxCount 张，可减少方案。',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final quote = order?.quote;
@@ -376,8 +480,6 @@ class _OutputDialogState extends State<_OutputDialog> {
     final editParameters = widget.spec['parameters'];
     final hasBoxes =
         tool == 'local-redesign' &&
-        (editParameters?['parts'] ?? '') == '' &&
-        (editParameters?['partBriefs'] ?? '') == '' &&
         !['', '[]'].contains(editParameters?['regionNotes'] ?? '');
     final maskedEdit =
         hasBoxes ||
@@ -388,7 +490,10 @@ class _OutputDialogState extends State<_OutputDialog> {
     final doubleSize =
         tool == 'pattern-upscale' &&
         widget.spec['parameters']?['enhancement'] == '2x放大(增强细节)';
-    final fixed = tool == 'region' || maskedEdit || doubleSize;
+    final fixed =
+        const {'region', 'outpaint', 'relight'}.contains(tool) ||
+        maskedEdit ||
+        doubleSize;
     return _BillingDialog(
       title: '出图设置',
       description: widget.description,
@@ -415,7 +520,7 @@ class _OutputDialogState extends State<_OutputDialog> {
                 ],
           (v) => v == 'auto'
               ? (fixed
-                    ? '保留原图比例'
+                    ? (tool == 'outpaint' ? '按扩图画布' : '保留原图比例')
                     : tool == 'swatch'
                     ? '1:1 · 方形小样'
                     : _autoAspectLabel(
@@ -427,49 +532,31 @@ class _OutputDialogState extends State<_OutputDialog> {
           leading: (v) =>
               _AspectRatioIcon(v == 'auto' && tool == 'swatch' ? '1:1' : v),
         ),
-        if (fullDelivery) ...[
-          choice(
-            '清晰度',
-            resolution,
-            ['1K', '2K', '4K'],
-            (v) => v,
-            (v) => resolution = v,
-          ),
+        choice(
+          '清晰度',
+          resolution,
+          ['1K', '2K', '4K'],
+          (v) => v,
+          (v) => resolution = v,
+        ),
+        if (fullDelivery)
           Text(
             lookbookSet
                 ? '按所选拍摄方案交付 $count 张组图。'
                 : tool == 'detail-page'
-                ? '按工具页设置交付完整详情页。屏数可回到工具页调整。'
+                ? '交付完整详情页，共 $count 屏。屏数可回到工具页调整。'
                 : tool == 'pose-variants'
                 ? '已选 $count 个动作，每个动作生成 1 张。'
                 : tool == 'batch-tryon'
-                ? '按配对清单生成所有已勾选的组。'
-                : '交付所有已选的系列单品。品类可回到工具页调整。',
-          ),
-        ] else
-          Row(
-            children: [
-              Expanded(
-                child: choice(
-                  '清晰度',
-                  resolution,
-                  ['1K', '2K', '4K'],
-                  (v) => v,
-                  (v) => resolution = v,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: choice(
-                  '生成数量',
-                  count,
-                  [for (int i = 1; i <= maxCount; i++) i],
-                  (v) => '$v 张',
-                  (v) => count = v,
-                ),
-              ),
-            ],
-          ),
+                ? '按配对清单生成 $count 张。'
+                : tool == 'photo' || tool == 'angle-display'
+                ? '已选 $count 个视角，每个视角生成 1 张。'
+                : '交付 $count 张系列单品图。品类可回到工具页调整。',
+          )
+        else if (minCount < maxCount)
+          quantityControl(context)
+        else
+          Text('预计生成 $count 张'),
         if (tool == 'inspiration') Text('1 张原款参考 · 交付 $count 张创意变款图'),
         if (tool == 'single-design')
           Text(
@@ -478,6 +565,8 @@ class _OutputDialogState extends State<_OutputDialog> {
                 : '1 张草图作为结构参考 · $count 张单品设计图',
           ),
         if (doubleSize) const Text('所选清晰度用于增强纹理，交付宽高各为原图的两倍。'),
+        if (tool == 'outpaint') const Text('最终比例由原图和已设置的扩图边距决定。'),
+        if (tool == 'relight') const Text('按原图构图调整光照。'),
         if (maskedEdit) const Text('按所选清晰度绘制选区内的部分，合成后保留原图尺寸。'),
         if (tool == 'region') const Text('选区按所选清晰度生成，合成后保留原图尺寸。'),
       ],

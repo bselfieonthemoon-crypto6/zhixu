@@ -772,17 +772,19 @@ class _RecolorStudioControlsState extends State<RecolorStudioControls> {
           manualPanel(),
         OptionSection(
           key: ValueKey('recolor:${w.id}:settings'),
-          title: '部位与换色策略',
+          title: w.mode == 'manual' ? '换色范围与补充' : '部位与换色策略',
           childSpacing: StudioStyle.groupGap,
           summary: [
             p['targetScope'],
-            p['colorStrategy'],
+            if (w.mode != 'manual') p['colorStrategy'],
           ].whereType<String>().join(' · '),
           children: [
             title('换色部位'),
             choices('targetScope', ['上装 / 主体', '整套衣物', '仅下装']),
-            title('换色策略'),
-            choices('colorStrategy', ['保留花纹', '协调双色', '整体纯色']),
+            if (w.mode != 'manual') ...[
+              title('换色策略'),
+              choices('colorStrategy', ['保留花纹', '协调双色', '整体纯色']),
+            ],
             if (w.mode == 'family' && p['colorStrategy'] == '协调双色') ...[
               title('协调双色'),
               Wrap(

@@ -4,10 +4,124 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'account_controls.dart';
+import 'affiliate_settlement.dart';
 import 'module_buttons.dart';
 import 'promotion_links.dart';
 import 'studio_api.dart';
 import 'studio_theme.dart';
+
+String _yuan(Object? fen) {
+  final amount = hundredths(fen);
+  if (amount == '—') return amount;
+  return amount.startsWith('-') ? '-¥${amount.substring(1)}' : '¥$amount';
+}
+
+String? _customerNumber(Object? value) {
+  final number = value?.toString() ?? '';
+  return RegExp(r'^\d{6,10}$').hasMatch(number) ? number : null;
+}
+
+String? _maskedPhone(Object? value) {
+  final phone = value?.toString().trim() ?? '';
+  if (phone.isEmpty) return null;
+  return phone.length == 11
+      ? '${phone.substring(0, 3)}****${phone.substring(7)}'
+      : '已隐藏';
+}
+
+String? _maskedEmail(Object? value) {
+  final email = value?.toString().trim() ?? '';
+  if (email.isEmpty) return null;
+  final at = email.lastIndexOf('@');
+  return at > 0 ? '${email[0]}***${email.substring(at)}' : '已隐藏';
+}
+
+const _entryTypes = {'earn': '返佣', 'refund': '退款冲回', 'payout': '打款'};
+
+Json _affiliateDetails(String kind, Json row) {
+  final customer = kind == 'customers';
+  final number = _customerNumber(
+    row[customer ? 'userNumber' : 'customerNumber'],
+  );
+  final phone = _maskedPhone(row[customer ? 'phone' : 'customerPhone']);
+  final email = _maskedEmail(row[customer ? 'email' : 'customerEmail']);
+  final contact = {
+    if (number != null) '客户 ID': number,
+    if (phone != null) '客户手机号': phone,
+    if (email != null) '客户邮箱': email,
+  };
+  final time = displayValue('createdAt', row['createdAt']);
+  if (customer) {
+    return {
+      ...contact,
+      '注册平台': promotionChannels[row['promotionSource']] ?? '来源未标记',
+      '绑定时间': time,
+      '已支付订单数（含已退款）': row['paidOrderCount'] ?? '—',
+      '已核实净充值': _yuan(row['netPaidFen']),
+      '累计净佣金': _yuan(row['netCommissionFen']),
+    };
+  }
+  final order = {
+    if ((kind == 'pending-orders' ? row['id'] : row['orderId']) case final id?)
+      '订单号': id,
+    if (row['orderKind'] != null)
+      '订单类型': displayValue('orderKind', row['orderKind']),
+    if (row['rateBps'] != null)
+      '下单时返佣比例': displayValue('rateBps', row['rateBps']),
+  };
+  if (kind == 'pending-orders') {
+    return {
+      if (number != null) '客户 ID': number,
+      '订单面额': _yuan(row['amountFen']),
+      ...order,
+      '下单时间': time,
+    };
+  }
+  return {
+    '流水类型': _entryTypes[row['kind']] ?? '佣金变动',
+    '佣金变动': _yuan(row['deltaFen']),
+    if (row['orderId'] != null) ...{
+      ...contact,
+      ...order,
+      '订单实付': row['paidAmountFen'] == null
+          ? '待核实'
+          : _yuan(row['paidAmountFen']),
+    },
+    if (row['kind'] == 'payout' && row['reference'] != null)
+      '打款流水号': row['reference'],
+    '记账时间': time,
+  };
+}
+
+(String, String) _affiliateSummary(String kind, Json row) {
+  final data = _affiliateDetails(kind, row);
+  if (kind == 'customers') {
+    final number = data['客户 ID'];
+    final contact = data['客户手机号'] ?? data['客户邮箱'];
+    return (
+      number != null ? '客户 $number' : contact?.toString() ?? '直属客户',
+      [
+        if (number != null && contact != null) contact,
+        '净充值 ${data['已核实净充值']}',
+        '净佣金 ${data['累计净佣金']}',
+      ].join(' · '),
+    );
+  }
+  if (kind == 'pending-orders') {
+    return (
+      '${data['订单类型'] ?? '订单'} · 待核对',
+      '订单面额 ${data['订单面额']} · ${data['下单时间']}',
+    );
+  }
+  return (
+    '${data['流水类型']}　${data['佣金变动']}',
+    [
+      if (data['客户 ID'] != null) '客户 ${data['客户 ID']}',
+      if (data['订单类型'] != null) data['订单类型'],
+      data['记账时间'],
+    ].join(' · '),
+  );
+}
 
 class PromotionCenter extends StatefulWidget {
   const PromotionCenter({super.key, required this.api});
@@ -185,20 +299,7 @@ class _PromotionCenterState extends State<PromotionCenter> {
     );
   }
 
-  Widget metrics(Json agent) {
-    final balance = BigInt.tryParse(agent['balanceFen']?.toString() ?? '');
-    final values = [
-      ('直属下线', agent['customerCount']?.toString() ?? '—'),
-      ('当前佣金比例', '${hundredths(agent['effectiveRateBps'])}%'),
-      (
-        balance?.isNegative == true ? '待抵扣佣金' : '可结算佣金',
-        '¥${hundredths(balance?.abs())}',
-      ),
-      ('累计产生佣金', '¥${hundredths(agent['grossEarnedFen'])}'),
-      ('退款冲回', '¥${hundredths(agent['reversedFen'])}'),
-      ('实付待核对订单', agent['pendingOrderCount']?.toString() ?? '—'),
-      ('已登记打款', '¥${hundredths(agent['paidOutFen'])}'),
-    ];
+  Widget metrics(List<(String, String)> values) {
     return LayoutBuilder(
       builder: (c, b) {
         final scale = MediaQuery.textScalerOf(c).scale(1);
@@ -249,13 +350,16 @@ class _PromotionCenterState extends State<PromotionCenter> {
           api: widget.api,
           path: '/affiliate/me/$kind',
           title: title,
-          onTap: (row) {
-            final data = Json.from(row);
-            if (data.containsKey('promotionSource'))
-              data['注册平台'] =
-                  promotionChannels[data.remove('promotionSource')] ?? '来源未标记';
-            recordDialog(context, title, data);
-          },
+          rowSummary: kind == 'settlements'
+              ? settlementSummary
+              : (row) => _affiliateSummary(kind, row),
+          onTap: (row) => recordDialog(
+            context,
+            title,
+            kind == 'settlements'
+                ? settlementDetails(row)
+                : _affiliateDetails(kind, row),
+          ),
         ),
       ],
     ),
@@ -292,18 +396,54 @@ class _PromotionCenterState extends State<PromotionCenter> {
           final record = s.data;
           final agent = record['agent'] as Json?;
           if (agent == null) return application(record['application'] as Json?);
+          final balance = BigInt.tryParse(
+            agent['balanceFen']?.toString() ?? '',
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              agentPanel(agent, record['publicSiteUrl'] as String?),
+              Text('佣金结算', style: StudioStyle.sectionTitle(context)),
+              metrics([
+                (
+                  balance?.isNegative == true ? '待抵扣佣金' : '可结算佣金',
+                  _yuan(
+                    balance?.isNegative == true
+                        ? balance?.abs()
+                        : agent['availablePayoutFen'] ?? balance,
+                  ),
+                ),
+                if (agent['reservedPayoutFen'] != null)
+                  ('待打款', _yuan(agent['reservedPayoutFen'])),
+                ('累计产生佣金', _yuan(agent['grossEarnedFen'])),
+                ('退款冲回', _yuan(agent['reversedFen'])),
+                ('已登记打款', _yuan(agent['paidOutFen'])),
+              ]),
               const SizedBox(height: 12),
-              metrics(agent),
+              Text('直属客户', style: StudioStyle.sectionTitle(context)),
+              metrics([
+                ('当前直属下线', agent['customerCount']?.toString() ?? '—'),
+                ('有效充值人数', agent['payingCustomerCount']?.toString() ?? '—'),
+                ('已核实净充值', _yuan(agent['netPaidFen'])),
+                ('实付待核对订单', agent['pendingOrderCount']?.toString() ?? '—'),
+              ]),
+              Text(
+                '有效充值人数和净充值按当前直属下线归属本代理、实付已核实的订单统计。全额退款完成后扣除，退款处理中仍计入。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (agent['effectiveRateBps'] != null)
+                Text(
+                  '当前返佣比例　${displayValue('effectiveRateBps', agent['effectiveRateBps'])}',
+                ),
+              const SizedBox(height: 12),
               for (final (kind, title) in [
                 ('customers', '直属下线'),
                 ('entries', '佣金与打款'),
+                if (agent['reservedPayoutFen'] != null) ('settlements', '结算单'),
                 ('pending-orders', '实付待核对'),
               ])
                 records(kind, title),
+              const SizedBox(height: 12),
+              agentPanel(agent, record['publicSiteUrl'] as String?),
             ],
           );
         },

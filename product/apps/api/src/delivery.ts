@@ -10,6 +10,10 @@ export function heldUnits(item:any){
  return (BigInt(item.quoted_units)-BigInt(item.settled_units)-BigInt(item.released_units)).toString();
 }
 export const DELIVERY_POLICY_VERSION='delivery-evidence-v2';
+export function hasDeliveryEvidence(item:any){
+ return Boolean(item.has_stored_output||item.output_digest||item.output_bytes!=null||item.output_expires||item.nonce_hash||item.output_mime||
+  item.delivery_started_at||item.delivery_completed_at||item.transfer_complete||item.acknowledged_at);
+}
 export function deliveryView(item:any){return {status:item.acknowledged_at?'acknowledged':item.state==='delivery_review'?'review_required':item.transfer_complete||item.delivery_completed_at?'complete':item.delivery_started_at?'started':'not_started',...(item.delivery_started_at?{startedAt:item.delivery_started_at.toISOString()}:{}),...(item.delivery_completed_at?{completedAt:item.delivery_completed_at.toISOString()}:{}),...(item.acknowledged_at?{acknowledgedAt:item.acknowledged_at.toISOString()}:{}),...(item.settlement_basis?{settlementBasis:item.settlement_basis}:{}),holdDeadline:item.hold_deadline?.toISOString(),evidenceSource:item.delivery_evidence_version};}
 export async function settleItem(c:DB,job:any,item:any,basis:'receipt'|'delivery_deadline'|'admin_settle'|'server_library',reason:string,actor?:string){
  if(item.state==='released'||BigInt(item.released_units)>0n||item.state==='settled')return false;
@@ -55,7 +59,7 @@ export async function deadlineDisposition(c:DB,job:any,item:any){
  if(item.recoverable_operation)return 'unchanged';
  if(item.delivery_policy_version===LIBRARY_POLICY_VERSION){
   if(job.lease_owner&&job.lease_until&&new Date(job.lease_until)>new Date())return 'unchanged';
-  if(item.has_stored_output||item.output_digest||item.output_bytes!=null||item.output_expires||item.nonce_hash||item.output_mime||item.delivery_started_at||item.delivery_completed_at||item.transfer_complete||item.acknowledged_at){
+  if(hasDeliveryEvidence(item)){
    await c.query("UPDATE job_items SET state='delivery_review',review_required_at=coalesce(review_required_at,now()) WHERE id=$1 AND state<>'delivery_review'",[item.id]);
    return 'review';
   }

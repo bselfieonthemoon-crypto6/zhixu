@@ -88,7 +88,58 @@ bool matchesTool(Json tool, String query) {
       .every(searchable.contains);
 }
 
-class ToolDirectory extends StatelessWidget {
+enum _ToolIntent {
+  sketch('有手绘稿', {'single-design', 'sketch'}),
+  redesign('有款式图', {
+    'inspiration',
+    'revision',
+    'knit',
+    'recolor',
+    'elements',
+    'region',
+    'local-redesign',
+    'lineart-extract',
+  }),
+  photography('准备商品图', {
+    'white',
+    'photo',
+    'angle-display',
+    'look',
+    'hero-optimize',
+    'detail-page',
+  }),
+  production('准备制单', {'production'});
+
+  const _ToolIntent(this.label, this.tools);
+  final String label;
+  final Set<String> tools;
+  bool includes(Json tool) => tools.contains(tool['id']);
+}
+
+class _ToolIntentFilters extends StatelessWidget {
+  const _ToolIntentFilters(this.tools, this.selected, this.onChanged);
+
+  final List<Json> tools;
+  final _ToolIntent? selected;
+  final ValueChanged<_ToolIntent?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: StudioStyle.itemGap,
+    children: [
+      for (final intent in _ToolIntent.values.where(
+        (intent) => tools.any(intent.includes),
+      ))
+        FilterChip(
+          label: Text(intent.label),
+          selected: selected == intent,
+          onSelected: (selected) => onChanged(selected ? intent : null),
+        ),
+    ],
+  );
+}
+
+class ToolDirectory extends StatefulWidget {
   const ToolDirectory({
     super.key,
     this.refresh,
@@ -106,14 +157,35 @@ class ToolDirectory extends StatelessWidget {
   final VoidCallback? onManageFavorites;
   final Map<String, IconData> icons;
   final ValueChanged<String>? onOpen;
+
+  @override
+  State<ToolDirectory> createState() => _ToolDirectoryState();
+}
+
+class _ToolDirectoryState extends State<ToolDirectory> {
+  _ToolIntent? intent;
+
+  @override
+  void didUpdateWidget(ToolDirectory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (intent case final selection?
+        when !widget.tools.any(selection.includes)) {
+      intent = null;
+    }
+  }
+
   @override
   Widget build(
     BuildContext context,
   ) => ValueListenableBuilder<TextEditingValue>(
-    valueListenable: search,
+    valueListenable: widget.search,
     builder: (context, query, _) {
+      final tools = widget.tools;
       final matches = {
-        for (final tool in tools.where((t) => matchesTool(t, query.text)))
+        for (final tool in tools.where(
+          (tool) =>
+              (intent?.includes(tool) ?? true) && matchesTool(tool, query.text),
+        ))
           tool['id'] as String: tool,
       };
       final groups = groupDirectoryTools(
@@ -125,10 +197,10 @@ class ToolDirectory extends StatelessWidget {
         return _DirectoryGroup(
           title: group.key,
           ids: ids,
-          api: api,
+          api: widget.api,
           tools: matches,
-          icons: icons,
-          onOpen: onOpen,
+          icons: widget.icons,
+          onOpen: widget.onOpen,
         );
       }
 
@@ -136,15 +208,15 @@ class ToolDirectory extends StatelessWidget {
         spacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if (refresh != null)
+          if (widget.refresh != null)
             IconButton(
               tooltip: '刷新工具目录',
-              onPressed: refresh,
+              onPressed: widget.refresh,
               icon: const Icon(Icons.refresh),
             ),
-          if (onManageFavorites != null)
+          if (widget.onManageFavorites != null)
             OutlinedButton.icon(
-              onPressed: onManageFavorites,
+              onPressed: widget.onManageFavorites,
               icon: const Icon(Icons.star_border_rounded, size: 18),
               label: const Text('管理常用工具'),
             ),
@@ -168,7 +240,7 @@ class ToolDirectory extends StatelessWidget {
         },
       );
       final filter = TextField(
-        controller: search,
+        controller: widget.search,
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.search, size: 20),
           hintText: '按工具、材料或交付物搜索',
@@ -178,7 +250,7 @@ class ToolDirectory extends StatelessWidget {
               : IconButton(
                   tooltip: '清空搜索',
                   icon: const Icon(Icons.close, size: 18),
-                  onPressed: search.clear,
+                  onPressed: widget.search.clear,
                 ),
         ),
       );
@@ -204,11 +276,19 @@ class ToolDirectory extends StatelessWidget {
                 const SizedBox(height: 12),
                 filter,
               ],
+              if (tools.isNotEmpty) ...[
+                const SizedBox(height: StudioStyle.itemGap),
+                _ToolIntentFilters(
+                  tools,
+                  intent,
+                  (value) => setState(() => intent = value),
+                ),
+              ],
               if (matches.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
-                    tools.isEmpty ? '暂无开放的创作工具' : '没有匹配的工具，试试「纱线」「面料」或「工艺单」。',
+                    tools.isEmpty ? '暂无开放的创作工具' : '没有匹配的工具。试试调整关键词或取消筛选。',
                   ),
                 )
               else ...[
@@ -320,8 +400,8 @@ class _DirectoryGroup extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: ModuleButtons(
               height:
-                  167.0 +
-                  56 *
+                  178.0 +
+                  64 *
                       (MediaQuery.textScalerOf(context).scale(14) / 14 - 1)
                           .clamp(0.0, double.infinity),
               minWidth: 150,
@@ -339,8 +419,9 @@ class _DirectoryGroup extends StatelessWidget {
                           Theme.of(context).textTheme.titleMedium,
                         ),
                         padding: const WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                          EdgeInsets.fromLTRB(8, 10, 8, 6),
                         ),
+                        alignment: Alignment.topCenter,
                         foregroundBuilder: (_, _, child) => child!,
                       ),
                       onPressed: onOpen == null ? null : () => onOpen!(id),
@@ -504,12 +585,16 @@ Future<String?> pickNewTool(
   Map<String, IconData> icons,
 ) {
   var query = '';
+  _ToolIntent? intent;
   return showDialog<String>(
     context: context,
     builder: (dialog) => StatefulBuilder(
       builder: (context, update) {
         final matches = tools
-            .where((tool) => matchesTool(tool, query))
+            .where(
+              (tool) =>
+                  (intent?.includes(tool) ?? true) && matchesTool(tool, query),
+            )
             .toList();
         return AlertDialog(
           title: const Text('选择创作工具'),
@@ -526,15 +611,24 @@ Future<String?> pickNewTool(
                   onChanged: (value) => update(() => query = value),
                 ),
                 const SizedBox(height: StudioStyle.itemGap),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _ToolIntentFilters(
+                    tools,
+                    intent,
+                    (value) => update(() => intent = value),
+                  ),
+                ),
+                const SizedBox(height: StudioStyle.itemGap),
                 if (matches.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text('没有匹配的工具'),
+                    child: Text('没有匹配的工具。试试调整关键词或取消筛选。'),
                   )
                 else
                   Flexible(
                     child: SingleChildScrollView(
-                      key: ValueKey(query),
+                      key: ValueKey((query, intent)),
                       child: GroupedToolChoices(
                         tools: matches,
                         icons: icons,

@@ -19,13 +19,13 @@ async function readProviderModels(baseUrl:string,apiKey:string){
  let response;
  try{response=await safeRequest(normalized+'/models',{provider:true,headers:{Authorization:`Bearer ${apiKey}`},deadlineMs:15000,limit:1024*1024});}
  catch(error){
+  if(['EGRESS_DENIED','PROVIDER_EGRESS_DENIED'].includes((error as Error)?.message))fail('EGRESS_DENIED',400,'服务地址必须指向公网 HTTPS 接口');
   if(error instanceof ProviderOperationError){const status=Number(error.diagnostic.httpStatus);
    if(status===401||status===403)fail('PROVIDER_KEY_REJECTED',422,'服务商拒绝了 API 密钥，请检查密钥及模型读取权限');
    if(status===404)fail('PROVIDER_MODELS_NOT_FOUND',422,'找不到模型列表接口，请检查服务地址是否包含正确的 API 路径');
    if(status>=300&&status<400)fail('PROVIDER_REDIRECT_DENIED',422,'模型接口返回跳转，请填写最终 HTTPS 接口地址');
    fail('PROVIDER_CONNECTION_FAILED',502,'模型列表读取失败，请检查服务状态后重试');
   }
-  if((error as Error)?.message==='EGRESS_DENIED')fail('EGRESS_DENIED',400,'服务地址必须指向公网 HTTPS 接口');
   if(error instanceof ProviderTransportError){
    if(error.code==='PROVIDER_TIMEOUT')fail('PROVIDER_CONNECTION_TIMEOUT',504,'连接服务商超时，请检查服务地址后重试');
    if(error.networkCode==='RESPONSE_TOO_LARGE')fail('PROVIDER_MODELS_INVALID',422,'模型列表过大，请检查服务地址');

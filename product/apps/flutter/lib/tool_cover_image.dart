@@ -8,10 +8,12 @@ class ToolCoverImage extends StatefulWidget {
     required this.api,
     required this.digest,
     required this.icon,
+    this.fit = BoxFit.cover,
   });
   final StudioApi api;
   final String digest;
   final IconData icon;
+  final BoxFit fit;
   @override
   State<ToolCoverImage> createState() => _ToolCoverImageState();
 }
@@ -24,7 +26,7 @@ class _ToolCoverImageState extends State<ToolCoverImage> {
     child: FutureBuilder<Uint8List>(
       future: data,
       builder: (_, s) => s.hasData
-          ? Image.memory(s.data!, fit: BoxFit.cover, excludeFromSemantics: true)
+          ? Image.memory(s.data!, fit: widget.fit, excludeFromSemantics: true)
           : Icon(widget.icon),
     ),
   );

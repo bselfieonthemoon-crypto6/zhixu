@@ -2,13 +2,14 @@ import {runImageBatch} from './image-batch.js';
 import {closestStudioAspect,imageAspect,motherInput} from './mother-canvas';
 import {garmentDesignDirections,seriesItemBriefs} from './studio-garment-design';
 import {transferStudioLight} from './studio-relight.js';
+import {titleMoodboard} from './studio-moodboard.js';
 import {ApiError, appliesToSingleCategory, detailScreenField, legacyFittingPages, STUDIO_TOOL_PAGES, type StudioToolPage, type TaskSpec, type WorkflowPlan} from '@zhixu/contracts';
 import {z} from 'zod';
 import sharp from 'sharp';
 import type {WorkflowCallbacks, WorkflowImage, WorkflowServices} from './index';
 import {libraryPose, poseImage} from './pose-library';
 import {validateParameterMetadata} from './parameter-metadata';
-import {mirrorRepeat, exactInkPairs, replaceExactInks, lowContrastStructureGuide, placementGuide, boxStencil, protectOutsideMask, doublePattern, cleanPattern, patternLinework, closeRepeatEdges, checkDoubleSize, validateMaskAspect} from './studio-textile-delivery';
+import {mirrorRepeat, exactInkPairs, replaceExactInks, lowContrastStructureGuide, placementGuide, boxStencil, protectOutsideMask, doublePattern, cleanPattern, patternLinework, closeRepeatEdges, repeatFlatGround, checkDoubleSize, validateMaskAspect} from './studio-textile-delivery';
 import {PHOTO_GARMENT_ONLY} from './photo-garment-only';
 import {heroScale,whiteProductHero} from './studio-product-hero';
 import {runStudioPixelTool} from './studio-pixel-tools';
@@ -19,13 +20,25 @@ const PATTERN_LINE_REFERENCE_VERSION='studio-pattern-reference-20261127.2';
 const PATTERN_REFERENCE_VERSION = 'studio-pattern-reference-20261127.1';
 const PATTERN_CUSTOM_PALETTE_VERSION = 'studio-pattern-recolor-20261203.1';
 const FITTING_VERSION='studio-model-fitting-20261128.1';
-export function studioWorkflowVersion(id:string){
+const INPUT_BOUNDARIES_VERSION='studio-input-boundaries-20261203.1';
+const fittingTools=new Set(['dynamic-tryon','virtual-fitting']);
+const scopedStudioTools=new Set([
+ 'inspiration','reverse-prompt','outpaint','cutout','relight','hero-optimize',
+ ...fittingTools,'print-placement','pattern-drape','pattern-extract','pattern-generate',
+ 'pattern-recolor','pattern-transfer','pattern-upscale','scene-swap','angle-display',
+ 'pose-variants','local-redesign','batch-tryon','garment-extract','series-design',
+ 'lineart-extract','moodboard','detail-page','category-transfer','seamless-repeat','style-blend',
+]);
+function priorStudioWorkflowVersion(id:string){
  if(id==='dynamic-tryon'||id==='virtual-fitting')return FITTING_VERSION;
  if(id==='pose-variants')return 'studio-pose-selection-20261128.1';
  if(id==='pattern-generate')return PATTERN_LINE_REFERENCE_VERSION;
  if(id==='pattern-recolor')return PATTERN_CUSTOM_PALETTE_VERSION;
  if(id==='series-design')return SERIES_SELECTION_VERSION;
  return STUDIO_WORKFLOW_VERSION;
+}
+export function studioWorkflowVersion(id:string){
+ return scopedStudioTools.has(id)?INPUT_BOUNDARIES_VERSION:priorStudioWorkflowVersion(id);
 }
 
 export function studioPage(id:string,version?:string){
@@ -40,13 +53,137 @@ const invalid = (message: string): never => {throw new ApiError('INVALID_WORKFLO
 type Slot = TaskSpec['inputs'][number];
 interface Output {label:string; inputs:Slot[]; poseId?:string}
 
-export function studioEditGeometry(spec:TaskSpec, inputs=spec.inputs){
+function activeStudioField(
+ toolId:string, field:string, choices:TaskSpec['parameters'], referencePose:boolean,
+){
+ if(toolId==='pattern-generate'&&choices.transfer==='线稿提取'){
+  return field==='transfer';
+ }
+ if(field==='creativePrompt'){
+  if(toolId==='lineart-extract'&&choices.lineDetail==='仅外轮廓')return false;
+  if(toolId==='pattern-extract'&&choices.extractMode==='去色线稿')return false;
+  if(referencePose&&(toolId==='pose-variants'||fittingTools.has(toolId)))return false;
+  if(toolId==='hero-optimize'&&csv(choices.optimizations).includes('纯白背景'))return false;
+ }
+ if(toolId==='series-design'){
+  const inherited=csv(choices.inherit);
+  if(inherited.includes('配色')&&['paletteDirection','palettePlan'].includes(field))return false;
+  if(inherited.includes('材质')&&field==='fabrics')return false;
+ }
+ return true;
+}
+
+const scopedBriefPurposes:Record<string,string>={
+ 'outpaint':'新增区域的景物、光线与连续性',
+ 'relight':'照明氛围及需要清楚呈现的纹理',
+ 'hero-optimize':'所选场景下的摄影布光与摆放细节',
+ 'print-placement':'所选工艺的针脚、表面光泽和厚薄',
+ 'pattern-drape':'有效衣片内的纹样排列方式',
+ 'pattern-extract':'待提取的纹样与细节',
+ 'pattern-recolor':'色卡的主辅分工、色量与底色',
+ 'pattern-transfer':'已选风格的笔触强弱与留白程度',
+ 'pattern-upscale':'需要看清的原图笔触与边缘',
+ 'scene-swap':'新背景内的布景与环境细节',
+ 'angle-display':'指定机位的布光与需要展示的衣物细节',
+ 'local-redesign':'有效范围内的部件修改与接缝细节',
+ 'batch-tryon':'各配对共用的拍摄环境与灯光',
+ 'garment-extract':'所选衣物需要还原的细节',
+ 'series-design':'未锁定的系列共用设计信息',
+ 'lineart-extract':'当前线条层次内的衣片与可见结构',
+ 'moodboard':'主题构图、视觉关系和排版氛围',
+ 'detail-page':'整套详情页的视觉氛围',
+ 'category-transfer':'已选元素在目标单品上的比例和呼应',
+ 'seamless-repeat':'所选循环方向内的密度、主题和底色',
+ 'style-blend':'当前融合方式与部位内的细节',
+};
+
+const reversePromptFocus:Record<string,string>={
+ '服装版型与工艺':'将可见廓形、衣长、领袖、开合和结构线写成可复用的中文生图提示词。省略人物身份、拍摄环境及不可见工艺。',
+ '面料与花型':'将可见面料纹理、组织外观、花型大小、排列、疏密和配色写成可复用的中文生图提示词。未知纤维、克重、纱支留空。',
+ '摄影构图与光线':'将取景范围、机位、留白、环境、光向与光线软硬写成可复用的中文摄影指令。省略服装款式、面料和人物身份。',
+};
+
+function requestsLockedChange(text:string, attribute:RegExp){
+ return text.split(/[，。；、,;\n]|并且|同时|但|并(?=保留|改|换|更换|调整)/u).some(clause=>{
+  const wanted=/更换|替换|重做|改变|改掉|改为|改成|调整|去掉|移除|重新设计|改领|改袖|换色|换面料|改\s*(?=圆领|V\s*领|翻领|高领|短袖|长袖)/iu.exec(clause);
+  if(!wanted||/(?:不要|不必|无需|别|不用|禁止)\s*$/u.test(clause.slice(0,wanted.index)))return false;
+  return attribute.test(clause);
+ });
+}
+
+function visualBriefWithoutCopy(value:string){
+ return value.split(/[\n；;。]/u).map(part=>part.trim()).filter(part=>!/^\s*(?:标题|促销文案|售价|价格|正文|标语)\s*[:：]|^(?:写上|写明|印上|标价|添加(?:标题|文案|售价|标语))/u.test(part)).join('。');
+}
+
+type RedesignBox={x:number;y:number;width:number;height:number;note?:string;referenceImageId?:string};
+
+function normalizeStudioInputs(s:TaskSpec, parameters:TaskSpec['parameters']){
+ if(s.toolId==='inspiration'){
+  const locks=csv(parameters.locks);
+  const description=String(parameters.creativePrompt??'');
+  for(const [lock,attribute] of [
+   ['领型',/领型|领口|圆领|V\s*领|翻领|高领|立领/iu],
+   ['袖型',/袖型|袖长|长袖|短袖|无袖/u],
+   ['门襟',/门襟|单排扣|双排扣|拉链开合/u],
+   ['面料',/面料|织物|材质/u],
+  ] as const){
+   if(locks.includes(lock)&&requestsLockedChange(description,attribute)){
+    invalid(`本次已锁定${lock}。请解除锁定或调整创作描述`);
+   }
+  }
+ }
+ if(s.toolId==='pattern-transfer'){
+  if(parameters.style==='跟随风格参考图'){
+   if(!s.inputs.some(input=>input.role==='styleReference'))invalid('请添加风格样张');
+  }else{
+   s.inputs=s.inputs.filter(input=>input.role!=='styleReference');
+  }
+ }
+ if(s.toolId==='detail-page'&&parameters.copyMode==='留白，后期排字'){
+  for(const [key,value] of Object.entries(parameters)){
+   if((key==='creativePrompt'||key.startsWith('screenBrief'))&&typeof value==='string'){
+    parameters[key]=visualBriefWithoutCopy(value);
+   }
+  }
+  delete parameters.productInfo;
+ }
+ if(s.toolId==='pattern-generate'){
+  const palette=csv(parameters.palette),layout=csv(parameters.layout),texture=csv(parameters.texture);
+  if(palette.includes('单色')&&palette.some(option=>['双色撞色','高饱和撞色','白底彩花'].includes(option))){
+   invalid('单色与多色配色只能选择一种');
+  }
+  if(palette.includes('低饱和莫兰迪')&&palette.includes('高饱和撞色')){
+   invalid('请选择一个配色饱和度方向');
+  }
+  if(layout.includes('疏密紧凑')&&layout.includes('稀疏散点')){
+   invalid('紧凑排布与稀疏散点只能选择一种');
+  }
+  if(texture.includes('写实')&&texture.some(option=>['线稿','单线白描'].includes(option))){
+   invalid('请选择线稿或写实中的一种画风');
+  }
+ }
+ if(s.toolId==='local-redesign'){
+  const parts=csv(parameters.parts),locked=csv(parameters.preserve);
+  if(parts.includes('领口')&&locked.includes('领型'))invalid('请在修改领口和保留领型之间选择一种');
+  if(parts.includes('口袋')&&locked.includes('口袋'))invalid('请在修改口袋和保留口袋之间选择一种');
+  const boxes=JSON.parse(String(parameters.regionNotes??'[]')) as RedesignBox[];
+  for(const [i,first] of boxes.entries()){
+   for(const [j,second] of boxes.entries()){
+    if(j<=i||(first.note?.trim()===second.note?.trim()&&first.referenceImageId===second.referenceImageId))continue;
+    const width=Math.min(first.x+first.width,second.x+second.width)-Math.max(first.x,second.x);
+    const height=Math.min(first.y+first.height,second.y+second.height)-Math.max(first.y,second.y);
+    if(width>0.00001&&height>0.00001)invalid(`选区 ${i+1} 和 ${j+1} 重叠，且修改要求不同。请调整选区或统一说明`);
+   }
+  }
+ }
+}
+
+export function studioEditGeometry(spec:TaskSpec, inputs=spec.inputs, protectBoxes=true){
  const {toolId,parameters}=spec;
  const maskedTool=toolId==='local-redesign'||toolId==='pattern-drape';
  const stencilIndex=maskedTool?inputs.findIndex(input=>input.role==='mask'):-1;
- // Named parts may require changing fabric beyond the drawn boxes.
  const boxes:{x:number;y:number;width:number;height:number}[]=
-  toolId==='local-redesign'&&!parameters.parts&&!parameters.partBriefs
+  toolId==='local-redesign'&&(protectBoxes||!parameters.parts&&!parameters.partBriefs)
    ?JSON.parse(String(parameters.regionNotes??'[]')):[];
  const doubled=toolId==='pattern-upscale'&&String(parameters.enhancement).startsWith('2x');
  return {stencilIndex,boxes,sourceGeometry:stencilIndex>=0||boxes.length>0||doubled};
@@ -102,7 +239,19 @@ function outputs(page:StudioToolPage,s:TaskSpec):Output[] {
 }
 
 export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):WorkflowPlan {
- if((version!==STUDIO_WORKFLOW_VERSION && version!==studioWorkflowVersion(page.id) && !(page.id==='pattern-generate'&&version===PATTERN_REFERENCE_VERSION))||s.operation!=='generate'||s.mode!=='default'||s.regions.length)invalid('当前工具操作不可用');
+ const scoped=version===INPUT_BOUNDARIES_VERSION;
+ const fitting=version===FITTING_VERSION||scoped&&fittingTools.has(page.id);
+ const separateSingleDesign = page.id==='single-design' && page.modes.some(mode=>mode.id===s.mode);
+ const retry=s.operation==='retry'&&s.followUp?.action==='retry'&&!!s.outputSelection?.length;
+ if((version!==STUDIO_WORKFLOW_VERSION && version!==studioWorkflowVersion(page.id) &&
+  version!==priorStudioWorkflowVersion(page.id) && !(page.id==='pattern-generate'&&version===PATTERN_REFERENCE_VERSION))||s.operation!=='generate'&&!retry||(s.mode!=='default'&&!separateSingleDesign)||s.regions.length)invalid('当前工具操作不可用');
+ if(separateSingleDesign){
+  if(Object.keys(s.parameters).some(key=>key!=='creativePrompt'))invalid('请提交当前生成方式的创作描述');
+  if(s.mode==='text'){
+   if(s.inputs.length)invalid('文字生成只使用创作描述，请切换到草图生成以使用草图');
+   if(!String(s.parameters.creativePrompt??'').trim())invalid('请填写创作描述');
+  }else if(!s.inputs.some(input=>input.role==='sketch'))invalid('请导入或绘制草图');
+ }
  for(const image of s.inputs)if(!page.inputs.some(slot=>slot.id===image.role) && !(page.id==='local-redesign' && image.role==='regionReference'))invalid('图片用途不可用');
  for(const slot of page.inputs){
   const n=s.inputs.filter(image=>image.role===slot.id).length;
@@ -132,11 +281,18 @@ export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):Workfl
  for(const key of Object.keys(s.parameters))if(!allowed.has(key))invalid('未知设置：'+key);
  const merged={...Object.fromEntries(page.fields.map(f=>[f.id,f.defaultValue])),...s.parameters};
  // Clients with an older dynamic try-on form always supplied a model photo.
- if(version===FITTING_VERSION && page.id==='dynamic-tryon' && s.parameters.modelMode===undefined && s.inputs.some(input=>input.role==='model'))merged.modelMode='使用模特照片';
+ if(fitting && page.id==='dynamic-tryon' && s.parameters.modelMode===undefined && s.inputs.some(input=>input.role==='model'))merged.modelMode='使用模特照片';
+ if(scoped && page.id==='pattern-transfer' && s.parameters.style===undefined &&
+    s.inputs.some(input=>input.role==='styleReference'))merged.style='跟随风格参考图';
+ if(scoped && page.id==='pattern-recolor' && merged.paletteDirection!=='精确色值替换' &&
+    /#[\da-f]{6}\b/i.test(String(merged.colors??'')))merged.paletteDirection='自定义';
  const fixedProof=page.id==='print-placement'&&merged.technique==='平面定位校样' ||
   page.id==='pattern-extract'&&merged.extractMode==='平面原稿描线' ||
   page.id==='seamless-repeat'&&merged.repeatType==='镜像四方连续';
+ const referencePose=!!(s.parameters.poseLibraryId||s.parameters.poseLibraryIds||
+  s.inputs.some(input=>input.role==='poseReference'));
  for(const f of page.fields){
+  if(separateSingleDesign && f.id!=='creativePrompt')continue;
   if(['promptFocus','cutoutDelivery','samplingArea'].includes(f.id) && s.parameters[f.id]===undefined)continue;
   if(['itemBriefs','developmentAxis','lineDetail','audience','elementMapping','blendScope'].includes(f.id) && s.parameters[f.id]===undefined)continue;
   if(page.id==='single-design' && !appliesToSingleCategory(f.id,String(merged.category??'')))continue;
@@ -149,6 +305,7 @@ export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):Workfl
   if(page.id==='pattern-recolor'&&f.id==='edgeTolerance'&&s.parameters.edgeTolerance===undefined)continue;
   if(page.id==='pattern-drape'&&f.id==='printDirection'&&s.parameters.printDirection===undefined)continue;
   if(f.id==='creativePrompt'&&fixedProof)continue;
+  if(scoped && !activeStudioField(page.id,f.id,merged,referencePose))continue;
   if(page.id==='pattern-recolor'&&merged.paletteDirection==='精确色值替换'&&['creativePrompt','colors'].includes(f.id))continue;
   if(Object.entries(f.when??{}).some(([k,v])=>merged[k]!==v))continue;
   let v=merged[f.id];
@@ -179,6 +336,7 @@ export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):Workfl
   parameters.poseLibraryLabel=poses.map(p=>p.name+' · '+p.angle).join('、');
  }
  if(page.poseLibrary&&s.parameters.poseLibraryId){
+  if(scoped&&page.id==='pose-variants'&&s.inputs.some(input=>input.role==='poseReference'))invalid('请选择一种姿势参考来源');
   const pose=libraryPose(s.parameters.poseLibraryId);
   parameters.poseLibraryId=pose.id;parameters.poseLibraryLabel=pose.name+' · '+pose.angle;
  }
@@ -219,13 +377,13 @@ export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):Workfl
   if(options.includes('纯白背景')&&options.includes('场景展示'))invalid('纯白背景与场景展示只能选择一种');
   if(!options.includes('居中构图'))delete parameters.framing;
  }
- if((page.id==='virtual-fitting'||version===FITTING_VERSION) && parameters.modelMode==='自动生成模特')s.inputs=s.inputs.filter(i=>i.role!=='model');
+ if((page.id==='virtual-fitting'||fitting) && parameters.modelMode==='自动生成模特')s.inputs=s.inputs.filter(i=>i.role!=='model');
  if(page.id==='scene-swap' && parameters.scene!=='自定义')s.inputs=s.inputs.filter(i=>i.role!=='background');
  if(page.id==='scene-swap' && parameters.scene==='自定义' && !s.inputs.some(i=>i.role==='background')&&!String(parameters.creativePrompt??'').trim())invalid('请上传背景参考或描述自定义场景');
- if((page.id==='virtual-fitting'||version===FITTING_VERSION)&&parameters.modelMode==='使用模特照片'&&!s.inputs.some(i=>i.role==='model'))invalid('请选择模特照片');
+ if((page.id==='virtual-fitting'||fitting)&&parameters.modelMode==='使用模特照片'&&!s.inputs.some(i=>i.role==='model'))invalid('请选择模特照片');
  const exactRecolor=page.id==='pattern-recolor'&&parameters.paletteDirection==='精确色值替换';
  if(exactRecolor)try{exactInkPairs(String(parameters.inkPairs??''));}catch(error){invalid((error as Error).message);}
- if(version===PATTERN_CUSTOM_PALETTE_VERSION && parameters.paletteDirection==='自定义' &&
+ if(page.id==='pattern-recolor'&&(scoped||version===PATTERN_CUSTOM_PALETTE_VERSION) && parameters.paletteDirection==='自定义' &&
     !String(parameters.colors??'').trim() && !String(parameters.creativePrompt??'').trim()){
   invalid('请输入目标色卡，或描述想要的配色');
  }
@@ -238,11 +396,17 @@ export function studioPlan(page:StudioToolPage,s:TaskSpec,version:string):Workfl
   if(s.outputSettings.aspectRatio==='3:4')invalid('请选择'+page.name+'支持的出图比例');
  }
  // Previously quoted pattern jobs may have used a description without a reference.
- if(version===PATTERN_REFERENCE_VERSION||version===PATTERN_LINE_REFERENCE_VERSION)for(const slot of page.inputs){
+ if(page.id==='pattern-generate'&&(scoped||version===PATTERN_REFERENCE_VERSION||version===PATTERN_LINE_REFERENCE_VERSION))for(const slot of page.inputs){
   const requirements=Object.entries(slot.requiredWhen??{});
   if(version===PATTERN_REFERENCE_VERSION&&parameters.transfer==='线稿提取')continue;
   if(requirements.length && requirements.every(([key,values])=>values.includes(String(parameters[key]))) &&
    !s.inputs.some(image=>image.role===slot.id))invalid('请添加'+slot.label);
+ }
+ if(scoped){
+  normalizeStudioInputs(s,parameters);
+  if((page.id==='outpaint'||page.id==='relight')&&s.outputSettings){
+   s.outputSettings={...s.outputSettings,aspectRatio:'auto'};
+  }
  }
  s.parameters=parameters;
  if(page.id==='pattern-generate'&&!s.inputs.length&&!String(parameters.creativePrompt??'').trim())invalid('请输入创作描述或添加参考图');
@@ -322,6 +486,8 @@ async function studioAspect(pageId:string,choice:string|undefined,source:Workflo
 
 export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,uploads:Map<string,WorkflowImage>,services:WorkflowServices,callbacks:WorkflowCallbacks,signal?:AbortSignal){
  const s=plan.spec, settings=s.outputSettings;
+ const scoped=plan.version===INPUT_BOUNDARIES_VERSION;
+ const fitting=plan.version===FITTING_VERSION||scoped&&fittingTools.has(page.id);
  const candidates=outputs(page,s);
  await runImageBatch(plan.items,async item=>{
   signal?.throwIfAborted();
@@ -342,7 +508,17 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
    }
    else{
     const currentScreen = page.id==='detail-page' ? detailScreenField(String(s.parameters.screens), i) : undefined;
-    const fields=page.fields.filter(f=>f.id!=='itemBriefs' && (page.id!=='inspiration'||!['locks','strength','geneLocks'].includes(f.id)) && (!currentScreen || !f.id.startsWith('screenBrief') || f.id===currentScreen) && s.parameters[f.id]!==undefined&&s.parameters[f.id]!=='').map(f=>f.label+'：'+s.parameters[f.id]);
+    const fields=page.fields
+     .filter(f=>f.id!=='itemBriefs' && !(page.id==='moodboard'&&f.id==='language') &&
+      (page.id!=='inspiration'||!['locks','strength','geneLocks'].includes(f.id)) &&
+      (!currentScreen || !f.id.startsWith('screenBrief') || f.id===currentScreen) &&
+      s.parameters[f.id]!==undefined&&s.parameters[f.id]!=='')
+     .map(f=>{
+      const purpose=scoped&&f.id==='creativePrompt'?scopedBriefPurposes[page.id]:undefined;
+      return purpose
+       ? '文字补充（仅用于'+purpose+'；其他方面以本项设置及对应参考图为准）：'+s.parameters[f.id]
+       : f.label+'：'+s.parameters[f.id];
+     });
     fields.push(...garmentDesignDirections(s,output.label));
     if(page.id==='inspiration'){
      const locks=csv(s.parameters.locks);
@@ -356,15 +532,25 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      if(plan.items.length>1)fields.push('第'+(i+1)+'张独立创作。沿用约束，发展不同的结构和细节组合。');
     }
     if(page.id==='single-design'){
-     const description=String(s.parameters.creativePrompt??'');
-     const notes=[page.categoryGuidance?.[String(s.parameters.category)],page.brandGuidance?.[String(s.parameters.brand)],page.presentationGuidance];
-     for(const note of notes)if(note && !description.includes(note))fields.push(note);
-     if(images.length)fields.push('图1为设计者的结构草图，优先保留它的外轮廓、衣长比例、领袖、腰节、下摆与内部缝线。生成真实成衣质感，去除临摹底板、绘画笔迹和画布标记。');
+     if(s.mode==='sketch'){
+      fields.push('图1为手绘草图。按草图的品类、比例、领袖、腰节、下摆与缝线还原成衣。创作描述明确要求修改某部位时，只按描述修改该部位，其他结构沿用草图。面料、颜色、工艺和呈现方式以明确描述为准。成图去除稿纸、绘画笔迹和画布标记。');
+     }else if(s.mode==='default'){
+      const description=String(s.parameters.creativePrompt??'');
+      const notes=[page.categoryGuidance?.[String(s.parameters.category)],page.brandGuidance?.[String(s.parameters.brand)],page.presentationGuidance];
+      for(const note of notes)if(note && !description.includes(note))fields.push(note);
+      if(images.length)fields.push('图1为设计者的结构草图，优先保留它的外轮廓、衣长比例、领袖、腰节、下摆与内部缝线。生成真实成衣质感，去除临摹底板、绘画笔迹和画布标记。');
+     }
      if(plan.items.length>1)fields.push('同一设计条件下的第'+(i+1)+'款独立提案，保留已指定特征，用协调的细节形成差异。');
     }
     if(page.id==='series-design'){
      const composition=fields.findIndex(f=>f.startsWith('系列单品组成：'));
      if(composition>=0)fields[composition]='本张只展示所选系列中的'+output.label+'，母款只作设计参考。';
+     if(scoped){
+      fields.push('先保留明确勾选的母款特征，再按本款专属要求落实未锁定的属性。系列通用 Brief 与预设只补充本款未指定的属性。');
+      if(s.parameters.paletteDirection==='四组配色比较'){
+       fields.push('本项交付一张四色对照图。采用等尺寸的 2×2 排布，在四格内展示同一设计的四组配色；沿用同一结构、光线与取景。');
+      }
+     }
     }
     if(page.id==='pattern-drape'){
      const degrees:Record<string,number>={'顺时针90°':90,'旋转180°':180,'逆时针90°':270};
@@ -381,10 +567,17 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      if(opacity>=0)fields[opacity]='印花按100%墨层绘制，服装阴影与衣褶仍须可见；交付时由系统按所选不透明度与原布底混合。';
     }
     const lineDelivery=page.id==='pattern-extract'&&s.parameters.extractMode==='去色线稿' ||
-     page.id==='pattern-generate'&&plan.version===PATTERN_LINE_REFERENCE_VERSION&&s.parameters.transfer==='线稿提取';
-    if(lineDelivery)fields.push('仅输出纯白底的黑色轮廓线与少量内部结构线。叶面留白，不填充原色或灰色；纹样主体、叶缘和叶脉仍需可辨。');
+     page.id==='pattern-generate'&&(scoped||plan.version===PATTERN_LINE_REFERENCE_VERSION)&&s.parameters.transfer==='线稿提取';
+    if(lineDelivery)fields.push(scoped
+     ?'保留主体轮廓与可见内部结构线。输出纯白底黑线图，轮廓内保持白色，清除原色填充和阴影。'
+     :'仅输出纯白底的黑色轮廓线与少量内部结构线。叶面留白，不填充原色或灰色；纹样主体、叶缘和叶脉仍需可辨。');
     if(page.id==='hero-optimize'&&s.parameters.framing!==undefined){
      fields.push('主体完整居中，等比缩放，最长受限方向约占有效画面 '+Math.round(heroScale(s.parameters.framing)*100)+'%。保留领口、袖口与下摆完整，其他方向的留白以保持比例为准。');
+    }
+    if(page.id==='hero-optimize'&&csv(s.parameters.optimizations).includes('自然阴影')){
+     fields.push(scoped&&!csv(s.parameters.optimizations).includes('纯白背景')
+      ?'接地阴影随当前场景的光向、光色和地面变化。边缘自然过渡，衣物轮廓和纹理清晰。'
+      :'阴影以浅灰、低反差为主，边缘柔和向白底消失。保留清晰的衣边、袖口与针织纹理，避免沿轮廓画深色描边。');
     }
     if(page.id==='scene-swap'&&s.parameters.lightingBlend==='保留原片光色'){
      fields.push('以原片为主体色彩与曝光依据。仅替换背景并补足接地阴影，主体的肤色、面料色与明暗关系不随背景重调。');
@@ -403,6 +596,7 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
       fields.push('本屏唯一主视觉和内容按用户指定：'+brief+'。只呈现此屏要求的内容，不额外添加其他屏的穿搭、场景或版块。');
      }
      fields.push('整套沿用相同的外边距、标题字号层级与正文位置，底色随用户选择的视觉风格统一。');
+     fields.push('依据商品图、产品资料和本屏指令确定是否展示上身。商品图未提供人物、资料或指令未说明上身及年龄定位时，场景屏以原商品的挂拍、平铺或展示架为主。不得凭衣服比例猜测为童装、孕妇装或其他特定人群产品。');
      if(s.parameters.copyMode==='留白，后期排字'){
       fields.push('本屏仅交付视觉底图。保留一处干净的排字空间。即使资料或逐屏指令中含文字，也不得把字、数字、价格、尺码、标语或伪文字印到画面上；款式本身可见的图案与商标仍准确保留。');
      }else if(String(s.parameters.productInfo??'').trim()){
@@ -413,6 +607,23 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      if(output.inputs.some(input=>input.role==='styleReference'))fields.push('主体、数量、方向与排布以原图案为准；风格样张只借用笔触、媒材与色层，不引入其主体和图形。');
      const technique=patternStyleDirections[String(s.parameters.style)];
      if(technique)fields.push('目标风格的视觉特征：'+technique);
+    }
+    if(scoped&&page.id==='relight'&&String(s.parameters.lightColor??'').trim()){
+     fields.push('灯光色值以指定的灯光颜色为准。光影风格仅提供光质与对比，主光方位、高度与光强采用数值设置。');
+    }
+    if(scoped&&page.id==='moodboard'&&output.inputs.some(input=>input.role==='paletteReference')){
+     fields.push('主色、辅色与点缀色以主配色参考为准。主题说明仅补充构图和用色分工。');
+    }
+    if(scoped&&page.id==='pattern-recolor'&&String(s.parameters.colors??'').trim()){
+     fields.push('目标色卡决定颜色范围，补充说明仅安排现有色卡的主辅使用与底色。');
+    }
+    if(scoped&&page.id==='hero-optimize'&&csv(s.parameters.optimizations).includes('纯白背景')){
+     fields.push('画面背景使用纯白 #FFFFFF 实底。只有商品与明确选中的自然接地阴影可以出现在白底上。');
+    }
+    if(scoped&&page.id==='local-redesign'&&s.parameters.regionNotes){
+     fields.push(output.inputs.some(input=>input.role==='mask')
+      ?'白色蒙版是可修改范围。选区、部位与参考说明仅指导在白区内如何修改。'
+      :'框选是可修改范围。部位与参考说明仅指导各框内如何修改，精确保留框外原图。');
     }
     if(page.id==='local-redesign' && s.parameters.partBriefs){
      for(const part of JSON.parse(String(s.parameters.partBriefs)) as {imageId:string;description:string}[]){
@@ -427,6 +638,9 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      }
     }
     const labels=output.inputs.map((d,j)=>'图'+(j+1)+'：'+(d.role==='regionReference'?'选区参考图':page.inputs.find(slot=>slot.id===d.role)!.label));
+    if(scoped&&page.id==='scene-swap'&&s.parameters.scene==='自定义'&&output.inputs.some(d=>d.role==='background')){
+     fields.push('自定义背景参考只提供布景构图、空间尺度和环境元素。模特、衣物与动作继续以原片为准。');
+    }
     if(page.id==='lineart-extract'||page.id==='pattern-extract'){
      const guide=await lowContrastStructureGuide(images[0]!);
      if(guide){
@@ -445,13 +659,13 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
     if(page.poseLibrary&&poseId&&!output.inputs.some(d=>d.role==='poseReference')){
      const reference=await poseImage(libraryPose(poseId));
      images.push(reference);
-     if(page.id==='dynamic-tryon'||plan.version===FITTING_VERSION){
+     if(page.id==='dynamic-tryon'||fitting){
       poseFrame=reference;
       labels.push('图'+images.length+'：姿势与取景依据，'+s.parameters.poseLibraryLabel+'。还原动作、拍摄角度和人体在画框中的可见范围。');
       fields.push('服装图提供款式与材质，原素材裁切不决定成片景别。除非用户明确指定其他景别，按姿势图取景：全身姿势须从头顶到双脚完整入镜，保留鞋底与画面边缘间的余量；半身姿势按参考图的可见范围构图。适配选定画幅时调整拍摄距离和背景留白，让完整动作始终在画框内。');
      }else labels.push('图'+images.length+'：姿势参考，仅参考肢体动作，'+(output.poseId?output.label:s.parameters.poseLibraryLabel));
     }
-    if(plan.version===FITTING_VERSION){
+    if(fitting){
      const photo=s.parameters.modelMode==='使用模特照片';
      fields.push(photo?'以模特照片保持人物身份、五官和发型。':'按所选人物设定生成模特。');
      if(s.parameters.bodyShape==='自动匹配')fields.push(photo?'沿用模特照片中的身材比例。':'采用自然、与年龄相符的身材比例。');
@@ -507,17 +721,26 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
       fields.push('必须在同一张图中并列呈现两件等比例的同款成衣，左侧为正面，右侧为背面，两个视图都显示完整，不重叠，不加文字。');
       if(!hasFront)fields.push('缺少正面实拍，正面只按已知轮廓、纹理与颜色推断，避免擅自增添扣件、口袋、商标或其他结构。');
      }
-     const observed=dual?hasFront&&hasBack:regionRef>=0 || rear && hasBack || front && hasFront
+     const observed=dual?hasFront&&hasBack:regionRef>=0 ||
+       (scoped?output.label==='背面':rear) && hasBack ||
+       (scoped?output.label==='正面':front) && hasFront
        || details.some(ref=>ref.part.includes(output.label)) || output.inputs.some(d=>d.role==='detail') && s.parameters.detailType===output.label;
-     await callbacks.onItemMetadata?.(item.key,{view:output.label,observed});
+     await callbacks.onItemMetadata?.(item.key,{view:output.label,observed,
+      ...(scoped&&rear&&hasBack&&!observed?{referenceEvidence:'有背面结构参考，当前机位由 AI 推断'}:{})});
      if(rear)fields.push(output.inputs.some(d=>d.role==='back')
       ?'后背结构须按背面实拍还原。':'缺少背面实拍，后背结构仅作推断，勿编造装饰或商标。');
     }
-    const instruction=page.id==='lineart-extract' && s.parameters.lineDetail==='仅外轮廓'
+    const instruction=scoped&&page.id==='reverse-prompt'&&reversePromptFocus[String(s.parameters.promptFocus)]
+      ?reversePromptFocus[String(s.parameters.promptFocus)]!
+      :scoped&&lineDelivery
+      ?'将指定参考图转换为可复用的黑白纹样线稿。'
+      :scoped&&page.id==='scene-swap'&&s.parameters.lightingBlend==='保留原片光色'
+      ?'只替换背景，保留人物与衣服及其原有曝光和光色。调整人物边缘与接地阴影，使新背景中的空间关系自然。'
+      :page.id==='lineart-extract' && s.parameters.lineDetail==='仅外轮廓'
       ?'基于所选提取范围和原图可见视角绘制外轮廓图。白底、不加文字或尺寸。'
       :page.id==='angle-display'&&output.label==='正背面'
       ?'同款成衣正背面对照摄影。保持两视图的结构、颜色、面料和摄影比例一致。':page.instruction;
-    if(page.id==='reverse-prompt'){
+    if(page.id==='reverse-prompt'&&!scoped){
      const focus=String(s.parameters.promptFocus??'完整画面');
      if(focus==='服装版型与工艺')fields.push('优先描述可见的廓形、衣长、领袖、开合及结构线。省略模特身份与摄影背景，未知成分及不可见工艺不要推测。');
      if(focus==='面料与花型')fields.push('仅写可见纹理、组织外观、图案尺度与疏密、排列和配色，使描述可以迁移到另一款服装。无法验证的成分和纱支不作推断。');
@@ -530,14 +753,15 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      result={bytes:Buffer.from(JSON.stringify({text})),mime:'application/json',metadata:{analysis:{text}}};
     }else{
      const mask=page.id==='cutout',extend=page.id==='outpaint';
-     const {stencilIndex,boxes,sourceGeometry}=studioEditGeometry(s,output.inputs);
+     const {stencilIndex,boxes,sourceGeometry}=studioEditGeometry(s,output.inputs,scoped);
      const garmentGeometry=['print-placement','pattern-drape','local-redesign'].includes(page.id);
      const sourceIndex=garmentGeometry?output.inputs.findIndex(d=>d.role==='garment'):page.id==='pattern-transfer'?output.inputs.findIndex(d=>d.role==='pattern'):0;
      const master=motherInput(s,output.inputs);
      const design=page.id==='single-design'||page.id==='inspiration';
      const choice=design?designCanvasAspect(s):sourceGeometry?'auto':settings?.aspectRatio;
      const ratio=await studioAspect(page.id,choice,master?uploads.get(master.inputId):undefined,poseFrame);
-     const args={prompt,images,outputAspectRatio:ratio,generationConfig:{imageConfig:{imageSize:settings?.resolution??'1K',aspectRatio:ratio}},signal,itemKey:item.key,recoveryMode:(mask||extend?'requires_inputs':'passthrough') as 'requires_inputs'|'passthrough'};
+     const localCanvas=sourceGeometry||mask||extend||page.id==='relight';
+     const args={prompt,images,outputAspectRatio:ratio,generationConfig:{imageConfig:{imageSize:settings?.resolution??'1K',aspectRatio:ratio}},signal,itemKey:item.key,recoveryMode:(mask||extend?'requires_inputs':'passthrough') as 'requires_inputs'|'passthrough',...(localCanvas?{deliveryCanvas:'local' as const}:{})};
      if(stencilIndex>=0||boxes.length){
       const source=images[sourceIndex]!, stencil=stencilIndex>=0?images[stencilIndex]!:await boxStencil(source,boxes);
       await validateMaskAspect(source,stencil);
@@ -546,7 +770,13 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
      }else if(lineDelivery){
       result=await patternLinework(await services.edit({...args,recoveryMode:'requires_inputs'}));
      }else if(page.id==='seamless-repeat'||page.id==='pattern-generate'&&s.parameters.transfer==='四方连续'||page.id==='pattern-extract'&&s.parameters.extractMode==='无缝平铺'){
-      result=await closeRepeatEdges(await services.edit({...args,recoveryMode:'requires_inputs'}),String(s.parameters.repeatType??'四方连续'));
+      const mode=String(s.parameters.repeatType??'四方连续');
+      const [rw,rh]=ratio.split(':').map(Number);
+      const edge=parseInt(settings?.resolution??'1K')*1024;
+      const flat=page.id==='seamless-repeat'&&!String(s.parameters.creativePrompt??'').trim()
+       ?await repeatFlatGround(images[0]!,Math.max(1,Math.round(edge*Math.min(1,rw!/rh!))),Math.max(1,Math.round(edge*Math.min(1,rh!/rw!))))
+       :undefined;
+      result=flat??await closeRepeatEdges(await services.edit({...args,recoveryMode:'requires_inputs'}),mode);
      }else if(page.id==='pattern-upscale'&&s.parameters.enhancement==='2x放大(增强细节)'){
       await checkDoubleSize(images[0]!);
       const candidate=await services.edit({...args,recoveryMode:'requires_inputs'});
@@ -566,7 +796,11 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
         .extend({left,top,right:frameW-w-left,bottom:frameH-h-top,background:'#ffffff'}).png().toBuffer();
       const matte=await services.edit({...args,images:[{bytes:ref,mime:'image/png'}],outputAspectRatio:maskAspect,
         generationConfig:{imageConfig:{...args.generationConfig.imageConfig,aspectRatio:maskAspect}},
-        prompt:[...labels,...fields.filter(field=>!field.startsWith('抠图模式：')&&!field.startsWith('交付底色：')),'图像分割。输出与参考画布逐像素对齐的前景蒙版，人物或商品主体为纯白，场景背景为纯黑，边缘灰阶抗锯齿。仅返回灰度蒙版。'].join('\n')});
+        prompt:[...labels,...fields.filter(field=>!field.startsWith('抠图模式：')&&!field.startsWith('交付底色：')&&
+         (!scoped||!field.startsWith('颜色提示：'))),
+         ...(scoped&&String(s.parameters.colorHint??'').trim()
+           ?['用以下颜色或对象特征识别前景并将其标成白色：'+s.parameters.colorHint] : []),
+         '图像分割。输出与参考画布逐像素对齐的前景蒙版，人物或商品主体为纯白，场景背景为纯黑，边缘灰阶抗锯齿。仅返回灰度蒙版。'].join('\n')});
       // A coloured render is not a segmentation mask; silently deriving luma
       // from it would turn fabric highlights into holes.
       const preview=await sharp(matte.bytes).removeAlpha().toColourspace('srgb').resize({width:96,height:96,fit:'inside',kernel:'nearest',withoutEnlargement:true}).raw().toBuffer();
@@ -601,7 +835,10 @@ export async function executeStudioPage(page:StudioToolPage,plan:WorkflowPlan,up
       result={mime:'image/png',bytes:await cutout.png().toBuffer()};
      }else if(page.id==='relight'){
       const modeled=await services.edit({...args,recoveryMode:'requires_inputs'});
-      result=await transferStudioLight(images[0]!,modeled,settings?parseInt(settings.resolution)*1024:0);
+      result=await transferStudioLight(images[0]!,modeled,settings?parseInt(settings.resolution)*1024:0,scoped);
+     }else if(page.id==='moodboard'){
+      const artwork=await services.edit({...args,recoveryMode:'requires_inputs'});
+      result=await titleMoodboard(artwork,String(s.parameters.theme),String(s.parameters.language));
      }else if(page.id==='hero-optimize'){
       result=await whiteProductHero(s,images[0]!)??await services.edit(args);
      }else if(extend){

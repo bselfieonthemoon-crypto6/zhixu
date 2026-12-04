@@ -179,7 +179,7 @@ export function registerCollectionRoutes(route:any,user:any){
  });
  const memberFile=(small:boolean)=>async(req:any,reply:any)=>{
   const owner=await auth(req,reply),{collection,member}=params.parse(req.params);
-  acquireDownload(owner,reply);
+  acquireDownload(owner,reply,!small);
   const r=(await pool.query(`SELECT ${small?"coalesce(o.preview,f.preview,o.content,f.content) AS content,CASE WHEN coalesce(o.preview,f.preview) IS NOT NULL THEN 'image/webp' ELSE coalesce(i.output_mime,f.mime) END AS mime":'coalesce(o.content,f.content) AS content,coalesce(i.output_mime,f.mime) AS mime'} FROM visible_asset_members m
    LEFT JOIN generated_outputs o ON o.item_id=m.item_id AND o.user_id=m.user_id LEFT JOIN job_items i ON i.id=o.item_id
    LEFT JOIN collection_files f ON f.user_id=m.user_id AND f.digest=m.file_digest WHERE m.user_id=$1 AND m.collection_id=$2 AND m.id=$3`,[owner,collection,member])).rows[0];

@@ -1,4 +1,5 @@
 import {LIBRARY_POLICY_VERSION} from './delivery.js';
+import {clearQueuedInputs} from './durable-queue.js';
 import type {DB} from '@zhixu/db';
 export const terminalJobStates=new Set(['succeeded','failed','partial','cancelled']);
 export const terminalItemStates=new Set(['settled','released']);
@@ -24,7 +25,9 @@ export async function refreshJobStatusLocked(c:DB,job:any){
  // An uncertain item stays reserved while its siblings finish under the live lease.
  const liveBatchRemainder=states.includes('delivery_uncertain')&&!states.includes('delivery_review')&&!job.cancel_requested&&!!job.lease_owner&&!!job.lease_until&&new Date(job.lease_until).getTime()>Date.now()&&['running','delivering'].includes(job.status)&&states.some(x=>x==='pending'||x==='running');
  const status=(needsReview&&!liveBatchRemainder||job.cancel_requested&&states.some(x=>!terminalItemStates.has(x)))?'reconciliation_required':states.every(x=>x==='settled')?'succeeded':states.every(x=>terminalItemStates.has(x))?states.includes('settled')?'partial':job.cancel_requested?'cancelled':'failed':states.some(x=>x==='available')?'delivering':'running';
- await c.query('UPDATE jobs SET status=$2,revision=revision+1 WHERE id=$1',[job.id,status]);job.status=status;return status;
+ await c.query('UPDATE jobs SET status=$2,revision=revision+1 WHERE id=$1',[job.id,status]);
+ if(job.durable_queue&&terminalJobStates.has(status))await clearQueuedInputs(c,job.id);
+ job.status=status;return status;
 }
 export function safeFailureCode(error:{code?:unknown;message?:unknown}){
  const code=typeof error.code==='string'&&(/^PROVIDER_[A-Z_]+$/.test(error.code)||['SUPPLIER_BUDGET_EXCEEDED','VARIANT_DEDUP_INSUFFICIENT','MASK_ASPECT_MISMATCH','PATTERN_SOURCE_COLOR_MISSING','PATTERN_REPEAT_DISCONTINUITY','TEXTILE_OUTPUT_TOO_LARGE'].includes(error.code))?error.code:'PROVIDER_FAILED';

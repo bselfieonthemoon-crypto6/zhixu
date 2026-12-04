@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {isIP} from 'node:net';
-import {publicIP,validateImage} from '@zhixu/providers-server';
+import {MAX_IMAGE,providerReferenceImage,publicIP,validateImage} from '@zhixu/providers-server';
 
 type Reference={bytes:Uint8Array;mime:string};
 const entries=new Map<string,{image:Reference;expires:number;attempt:string;timer:NodeJS.Timeout}>();
@@ -19,7 +19,8 @@ type Broker={
 };
 let broker:Broker|undefined;
 export function setReferenceBroker(value:Broker){broker=value;}
-export async function temporaryReference(image:Reference,deadline:Date,attempt:string):Promise<string>{
+export async function temporaryReference(source:Reference,deadline:Date,attempt:string):Promise<string>{
+ const image=source.bytes.byteLength>MAX_IMAGE?await providerReferenceImage(source):source;
  if(broker)return broker.create(image,deadline,attempt);
  const origin=referenceOrigin();
  if(!origin||retained+image.bytes.byteLength>128*1024*1024)throw Object.assign(new Error('IMAGE_MODEL_SETTING_UNSUPPORTED'),{code:'IMAGE_MODEL_SETTING_UNSUPPORTED'});

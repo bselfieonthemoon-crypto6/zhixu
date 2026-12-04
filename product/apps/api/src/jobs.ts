@@ -1,18 +1,19 @@
 import {referenceOrigin,temporaryReference,releaseReferences} from './provider-references.js';
-import {imageTransport} from '@zhixu/providers-server';
-import {jobActions,jobItemActions,retryClaimSql} from './job-actions.js';
+import {imageTransport,outputSizeForModel,validateOutputImage} from '@zhixu/providers-server';
+import {jobActions,jobItemActions,loadLookbookMaster,retryClaimSql} from './job-actions.js';
 import {currentToolNames,getToolVisibility} from './tool-catalog.js';
 import {publishOutput} from './gallery.js';
+import {clearQueuedInputs,loadQueuedInputs} from './durable-queue.js';
 import {withProviderHealth} from './provider-health.js';
 import {asyncDeadlineSeconds,asyncItemJoin,generationView,createAsyncIntent,executeAsyncImage} from './async-images.js';
 import {fallbackServices,type ProviderRole} from './provider-routing.js';
 import {qaProviderTrace} from './qa-provider-trace.js';
 import type {PostGenerationAnalysis,WorkflowServices} from '@zhixu/workflows-server';
 import {workerCanMutate,terminalJobStates,terminalItemStates,refreshJobStatusLocked,safeFailureCode,resolutionEligibility} from './worker-state.js';
-import {LIBRARY_POLICY_VERSION,reviewEvidence,heldUnits,deliveryView,deadlineDisposition,DELIVERY_POLICY_VERSION} from './delivery.js';
+import {LIBRARY_POLICY_VERSION,reviewEvidence,heldUnits,deliveryView,deadlineDisposition,DELIVERY_POLICY_VERSION,hasDeliveryEvidence} from './delivery.js';
 import {guardSupplierBudget,attemptEstimate} from './budget.js';
 import {metadataOnly} from './input-policy.js';
-import {pool,tx,type DB} from '@zhixu/db';import {executeWorkflow,validateAndPlan} from '@zhixu/workflows-server';import {decrypt,services,validateImage,providerWatchdogMs,isAsyncImageProvider} from '@zhixu/providers-server';import {hash,id,fail,ledger,audit} from './security.js';
+import {pool,tx,type DB} from '@zhixu/db';import {executeWorkflow,validateAndPlan} from '@zhixu/workflows-server';import {decrypt,services,providerWatchdogMs,isAsyncImageProvider} from '@zhixu/providers-server';import {hash,id,fail,ledger,audit} from './security.js';
 export const policy={memoryWindowSeconds:600,uncertainHoldSeconds:86400,chargeBasis:'delivered_item' as const,billingPolicyVersion:DELIVERY_POLICY_VERSION,completedTransferAtDeadline:'settle' as const,ambiguousTransferAtDeadline:'manual_review' as const,neverSentAtDeadline:'release' as const};
 export type Image={bytes:Uint8Array;mime:string};
 let recognitionSink:((job:string,recognition:Recognition)=>void)|undefined;
@@ -58,11 +59,42 @@ export function workflowCallbacks(job:string,owner:string){
    await c.query('UPDATE job_items SET metadata=$2 WHERE id=$1',[item.id,{...item.metadata,...clean}]);await c.query('UPDATE jobs SET revision=revision+1 WHERE id=$1',[job]);
   });if(executionControllers.get(job)===active)active.enrichments.delete(target.itemKey);
  },
- onItemMetadata:async(key:string,metadata:Record<string,unknown>)=>tx(async c=>{const{j,item}=await lock(c,key);if(!j||!item||!workerCanMutate(j,owner)||!['pending','running'].includes(item.state)||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)return;await c.query('UPDATE job_items SET metadata=$2 WHERE id=$1',[item.id,safeMetadata(metadata)]);}),
+ onItemMetadata:async(key:string,metadata:Record<string,unknown>)=>tx(async c=>{const{j,item}=await lock(c,key);if(!j||!item||!workerCanMutate(j,owner)||!['pending','running'].includes(item.state)||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)return;const clean=safeMetadata(metadata);if(clean)await c.query("UPDATE job_items SET metadata=coalesce(metadata,'{}'::jsonb)||$2::jsonb WHERE id=$1",[item.id,clean]);}),
  onItemStart:async(key:string)=>tx(async c=>{const{j,item}=await lock(c,key);if(!j||!item||!workerCanMutate(j,owner)||item.state!=='pending'||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)throw new Error('ITEM_NOT_ACTIVE');await c.query("UPDATE job_items SET state='running',hold_deadline=now()+interval '24 hours' WHERE id=$1",[item.id]);await c.query("INSERT INTO attempts(id,job_id,item_id,status,dispatch_at) VALUES($1,$2,$3,'intent',now())",[id(),job,item.id]);}),
  onItemComplete:async(key:string,result:any)=>{
-  const kind=(await pool.query('SELECT kind FROM job_items WHERE job_id=$1 AND item_key=$2',[job,key])).rows[0]?.kind;if(kind==='image')await validateImage(result.bytes,result.mime);
-  await tx(async c=>{const{j,item}=await lock(c,key);if(!j||!item||terminalJobStates.has(j.status)||item.state!=='running'||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)return;const deadline=(await c.query("SELECT deadline_at FROM async_image_operations WHERE item_id=$1 AND status NOT IN ('failed','consumed','cancelled','expired') ORDER BY submitted_at DESC LIMIT 1",[item.id])).rows[0];if(deadline&&new Date(deadline.deadline_at)<=new Date()){await release(c,j,item,'异步结果超过交付期限，释放预留');await c.query("UPDATE job_items SET safe_error='PROVIDER_ASYNC_DEADLINE' WHERE id=$1",[item.id]);await refreshJobStatusLocked(c,j);return;}if(!workerCanMutate(j,owner)){if(j.cancel_requested&&j.lease_owner===owner){await c.query("UPDATE job_items SET state='delivery_uncertain',safe_error='RESULT_DISCARDED_AFTER_CANCEL' WHERE id=$1",[item.id]);await refreshJobStatusLocked(c,j);}return;}await publishOutput(c,j,item,result,safeMetadata(result.metadata));await refreshJobStatusLocked(c,j);if(j.tool_id==='elements'&&j.operation==='generate'&&result.metadata?.enrichment?.status==='pending'&&result.metadata.enrichment.sha256===hash(result.bytes)){const active=executionControllers.get(job);if(active?.owner===owner)active.enrichments.set(key,{itemKey:key,sha256:hash(result.bytes)});}});
+  const kind=(await pool.query('SELECT kind FROM job_items WHERE job_id=$1 AND item_key=$2',[job,key])).rows[0]?.kind;if(kind==='image')await validateOutputImage(result.bytes,result.mime);
+  await tx(async c=>{
+   const {j,item}=await lock(c,key);
+   if(!j||!item||terminalJobStates.has(j.status)||item.state!=='running'||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)return;
+   const deadline=(await c.query("SELECT deadline_at FROM async_image_operations WHERE item_id=$1 AND status NOT IN ('failed','consumed','cancelled','expired') ORDER BY submitted_at DESC LIMIT 1",[item.id])).rows[0];
+   if(deadline&&new Date(deadline.deadline_at)<=new Date()){
+    await release(c,j,item,'异步结果超过交付期限，释放预留');
+    await c.query("UPDATE job_items SET safe_error='PROVIDER_ASYNC_DEADLINE' WHERE id=$1",[item.id]);
+    await refreshJobStatusLocked(c,j);
+    return;
+   }
+   if(!workerCanMutate(j,owner)){
+    if(j.cancel_requested&&j.lease_owner===owner){
+     const {rows:[publication]}=await c.query(`SELECT delivery_policy_version,
+       EXISTS(SELECT 1 FROM generated_outputs WHERE item_id=$2) AS has_stored_output
+       FROM quotes WHERE id=$1`,[j.quote_id,item.id]);
+     if(publication?.delivery_policy_version===LIBRARY_POLICY_VERSION&&!hasDeliveryEvidence({...item,...publication})){
+      await release(c,j,item,'用户取消后到达的结果未保存，释放预留');
+      await c.query("UPDATE job_items SET safe_error='RESULT_DISCARDED_AFTER_CANCEL' WHERE id=$1",[item.id]);
+     }else{
+      await c.query("UPDATE job_items SET state='delivery_uncertain',safe_error='RESULT_DISCARDED_AFTER_CANCEL' WHERE id=$1",[item.id]);
+     }
+     await refreshJobStatusLocked(c,j);
+    }
+    return;
+   }
+   await publishOutput(c,j,item,result,safeMetadata(result.metadata));
+   await refreshJobStatusLocked(c,j);
+   if(j.tool_id==='elements'&&j.operation==='generate'&&result.metadata?.enrichment?.status==='pending'&&result.metadata.enrichment.sha256===hash(result.bytes)){
+    const active=executionControllers.get(job);
+    if(active?.owner===owner)active.enrichments.set(key,{itemKey:key,sha256:hash(result.bytes)});
+   }
+  });
  },
  onItemFailed:async(key:string,error:any)=>tx(async c=>{const{j,item}=await lock(c,key);if(!j||!item||terminalJobStates.has(j.status)||terminalItemStates.has(item.state)||BigInt(item.released_units)>0n||BigInt(item.settled_units)>0n)return;
   // Unstarted plans may be released after a batch stop; a live swatch can
@@ -139,6 +171,8 @@ export function guardedWorkflowServices(job:string,owner:string,controller:Abort
   const useLocalSync=br&&allowSync&&(forceSync||request.regionMask||hasRefs&&!referenceOrigin()||brSyncOnly(provider.id,hasRefs));
   if(br&&!allowSync&&(hasRefs&&!referenceOrigin()||brSyncOnly(provider.id,hasRefs)))throw Object.assign(new Error('IMAGE_MODEL_SETTING_UNSUPPORTED'),{code:'IMAGE_MODEL_SETTING_UNSUPPORTED',diagnostic:{stage:'image_request',dispatch:'not_sent'}});
   const asynchronous=!useLocalSync&&kind==='edit'&&provider&&isAsyncImageProvider(provider.config);
+  const providerCanvas=br&&provider.config.imageModel.startsWith('gpt-image-')?
+   outputSizeForModel(provider.config,request.outputAspectRatio??'3:4',request.generationConfig?.imageConfig?.imageSize??'1K'):undefined;
   const deadlineAt=await tx(async c=>{
    const current=(await c.query('SELECT * FROM jobs WHERE id=$1 FOR UPDATE',[job])).rows[0];
    let item:any;
@@ -151,14 +185,16 @@ export function guardedWorkflowServices(job:string,owner:string,controller:Abort
    const perJob=(await c.query('SELECT count(*) FROM attempts WHERE job_id=$1 AND estimated_cost_fen>0',[job])).rows[0];if(Number(perJob.count)>=limits.maxAttemptsPerJob)fail('SUPPLIER_BUDGET_EXCEEDED',503,'本任务服务商尝试次数已达配置上限');
    await c.query("UPDATE async_image_operations SET status='consumed',output_url_cipher=NULL WHERE item_id=$1 AND status='failed'",[item.id]);
    await c.query('INSERT INTO attempts(id,job_id,item_id,status,dispatch_at,estimated_cost_fen) VALUES($1,$2,$3,$4,now(),$5)',[attempt,job,item.id,kind+'_dispatched',estimate.toString()]);
-   if(kind==='edit'&&request.resolvedMotherAspect){
-    await c.query("UPDATE job_items SET metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object('resolvedMotherAspect',$2::text) WHERE id=$1",[item.id,request.resolvedMotherAspect]);
+   if(kind==='edit'){
+    const geometry={...(request.resolvedMotherAspect?{resolvedMotherAspect:request.resolvedMotherAspect}:{}),
+     ...(providerCanvas&&request.deliveryCanvas!=='local'?{expectedProviderCanvas:providerCanvas}:{})};
+    await c.query("UPDATE job_items SET metadata=nullif((coalesce(metadata,'{}'::jsonb)-'expectedProviderCanvas'-'resolvedMotherAspect')||$2::jsonb,'{}'::jsonb) WHERE id=$1",[item.id,geometry]);
    }
    if(asynchronous)await createAsyncIntent(c,{attempt,job,item,provider,request});
    return previousDeadline;
   });
   // Internal authorization descriptor is never sent to the provider adapter.
-  const {postGenerationAnalysis,validateResponse,itemKey,recoveryMode,resolvedMotherAspect,...providerRequest}=request;
+  const {postGenerationAnalysis,validateResponse,itemKey,recoveryMode,resolvedMotherAspect,deliveryCanvas,...providerRequest}=request;
   try{const signals=[controller.signal];if(providerRequest.signal)signals.push(providerRequest.signal);
    if(deadlineAt)signals.push(AbortSignal.timeout(Math.max(1,new Date(deadlineAt).getTime()-Date.now())));
    const combinedSignal=AbortSignal.any(signals);
@@ -169,7 +205,7 @@ export function guardedWorkflowServices(job:string,owner:string,controller:Abort
     syncArgs.brReferenceUrls=[];
     for(const image of images)syncArgs.brReferenceUrls.push(await temporaryReference(image,expiry,attempt));
    }
-   const result=asynchronous?await executeAsyncImage(provider,attempt,providerRequest,combinedSignal,undefined,owner):await fn(syncArgs);if(validateResponse)await validateResponse(result);await pool.query("UPDATE attempts SET status='completed' WHERE id=$1",[attempt]);return result;}
+   const result=asynchronous?await executeAsyncImage(provider,attempt,providerRequest,combinedSignal,undefined,owner):await fn(syncArgs);if(validateResponse)await validateResponse(result);await pool.query("UPDATE attempts SET status='completed' WHERE id=$1",[attempt]);return providerCanvas?{...result,providerCanvas}:result;}
   catch(error:any){
    if(asynchronous&&br&&error.diagnostic?.asyncUnsupported){
     const key=provider.id+(hasRefs?':edit':':generate');
@@ -200,6 +236,13 @@ export async function run(job:string){
   const j=(await pool.query('SELECT j.*,q.plan,q.provider_id FROM jobs j JOIN quotes q ON q.id=j.quote_id WHERE j.id=$1',[job])).rows[0];
   if(!j?.lease_owner||!workerCanMutate(j,j.lease_owner))return;
   if(executionControllers.has(job))return;owner=j.lease_owner;
+  if(j.durable_queue){
+   const stored=await loadQueuedInputs(job);
+   if(j.plan.spec.inputs.some((input:any)=>!stored.has(input.inputId)))throw new Error('INPUTS_UNAVAILABLE');
+   for(const [key,image] of stored)put(job,key,image);
+   if(j.queue_recognition&&stored.size)putRecognition(job,j.queue_recognition);
+   a=arena.get(job);
+  }
   if(!a&&j.plan.spec.inputs.length===0){a={inputs:new Map(),outputs:new Map(),expires:Date.now()+600000,bytes:0};arena.set(job,a);}
   if(!a)throw new Error('INPUTS_UNAVAILABLE');
   controller=beginExecution(job,owner!);
@@ -218,10 +261,11 @@ export async function run(job:string){
   const providerCapabilities=[...new Set(candidates.image.flatMap(p=>p.capabilities??[]))];
   const knitRef=j.plan.spec.toolId==='knit'?j.plan.spec.inputs.find((i:any)=>i.role==='refImage'):undefined;
   const cachedRecognition=a.recognition;
-  await executeWorkflow(j.plan,a!.inputs,guarded as any,{...workflowCallbacks(job,owner!),onKnitPerception:(analysis:string)=>{if(knitRef&&typeof analysis==='string'&&analysis.trim()&&analysis.length<=MAX_RECOGNITION_CHARS&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(analysis)&&a?.inputs.has(knitRef.inputId)){const recognition={sha256:knitRef.sha256,analysis};putRecognition(job,recognition);recognitionSink?.(job,recognition);}}},{transportWatchdogMs:Math.max(providerWatchdogMs(),candidates.image.some(p=>providers.find(row=>row.id===p.id)&&isAsyncImageProvider(providers.find(row=>row.id===p.id).config))?(asyncDeadlineSeconds()+120)*1000:0)*Math.max(1,snapshot.vision.length,snapshot.image.length),signal:controller.signal,providerCapabilities,knitAnalysis:knitRef&&cachedRecognition&&cachedRecognition.sha256===knitRef.sha256?cachedRecognition.analysis:undefined});
+  const lookbookMaster=j.plan.lookbookMaster?await loadLookbookMaster(j.user_id,j.plan.lookbookMaster):undefined;
+  await executeWorkflow(j.plan,a!.inputs,guarded as any,{...workflowCallbacks(job,owner!),onKnitPerception:(analysis:string)=>{if(knitRef&&typeof analysis==='string'&&analysis.trim()&&analysis.length<=MAX_RECOGNITION_CHARS&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(analysis)&&a?.inputs.has(knitRef.inputId)){const recognition={sha256:knitRef.sha256,analysis};putRecognition(job,recognition);recognitionSink?.(job,recognition);}}},{transportWatchdogMs:Math.max(providerWatchdogMs(),candidates.image.some(p=>providers.find(row=>row.id===p.id)&&isAsyncImageProvider(providers.find(row=>row.id===p.id).config))?(asyncDeadlineSeconds()+120)*1000:0)*Math.max(1,snapshot.vision.length,snapshot.image.length),signal:controller.signal,providerCapabilities,lookbookMaster,knitAnalysis:knitRef&&cachedRecognition&&cachedRecognition.sha256===knitRef.sha256?cachedRecognition.analysis:undefined});
   await refreshStatus(job);
  }catch(error:any){
-  const code=/^(?:PROVIDER_[A-Z_]+|INVALID_WORKFLOW|INVALID_PARAMETERS|UNSUPPORTED_[A-Z_]+)$/.test(String(error?.code??error?.message))?String(error.code??error.message):'WORKFLOW_EXECUTION_FAILED';
+  const code=/^(?:PROVIDER_[A-Z_]+|INPUTS_UNAVAILABLE|INVALID_WORKFLOW|INVALID_PARAMETERS|LOOKBOOK_MASTER_UNAVAILABLE|UNSUPPORTED_[A-Z_]+)$/.test(String(error?.code??error?.message))?String(error.code??error.message):'WORKFLOW_EXECUTION_FAILED';
   if(owner)await failWorkflowRun(job,owner,code);
   else throw error;
  }finally{
@@ -250,15 +294,35 @@ async function sweepInner(connection:DB){
  const transact=<T>(fn:(c:DB)=>Promise<T>)=>tx(fn,connection);
  const staleEnrichments=(await connection.query("SELECT DISTINCT j.id FROM jobs j JOIN job_items i ON i.job_id=j.id WHERE j.tool_id='elements' AND j.operation='generate' AND (j.lease_owner IS NULL OR j.lease_until<now()) AND i.metadata->'enrichment'->>'status'='pending'")).rows;for(const j of staleEnrichments)await finishAbandonedElementsEnrichment(j.id,connection);
  await connection.query("UPDATE orders SET status='expired' WHERE status='pending' AND expires_at<now()");
- // Images are transient. Orphaned queued jobs are safely released, never retried without input.
- const abandoned=(await connection.query("SELECT j.id FROM jobs j LEFT JOIN executor_nodes n ON n.id=j.execution_node WHERE (j.status='queued' AND (n.id IS NULL OR n.expires_at<now() OR j.queued_at<now()-interval '10 minutes')) OR (j.status IN ('awaiting_upload','ready') AND j.created_at<now()-interval '10 minutes')")).rows;
+ // Jobs with server-stored inputs can wait across executor restarts.
+ const abandoned=(await connection.query(`SELECT j.id FROM jobs j LEFT JOIN executor_nodes n ON n.id=j.execution_node
+  WHERE j.status IN ('queued','awaiting_upload','ready') AND
+   ((j.durable_queue AND j.queue_expires_at<=now()) OR (NOT j.durable_queue AND
+    ((j.status='queued' AND (n.id IS NULL OR n.expires_at<now() OR j.queued_at<now()-interval '10 minutes'))
+    OR (j.status IN ('awaiting_upload','ready') AND j.created_at<now()-interval '10 minutes'))))
+  ORDER BY j.created_at,j.id LIMIT 200`)).rows;
  for(const row of abandoned)await transact(async c=>{
   const j=(await c.query("SELECT * FROM jobs WHERE id=$1 FOR UPDATE",[row.id])).rows[0];if(!j||!['queued','awaiting_upload','ready'].includes(j.status))return;
-  const node=(await c.query('SELECT expires_at FROM executor_nodes WHERE id=$1',[j.execution_node])).rows[0];
-  if(j.status==='queued'?node&&new Date(node.expires_at)>new Date()&&new Date(j.queued_at).getTime()>Date.now()-600000:new Date(j.created_at).getTime()>Date.now()-600000)return;
+  if(j.durable_queue){
+   if(new Date(j.queue_expires_at)>new Date())return;
+  }else{
+   const node=(await c.query('SELECT expires_at FROM executor_nodes WHERE id=$1',[j.execution_node])).rows[0];
+   if(j.status==='queued'?node&&new Date(node.expires_at)>new Date()&&new Date(j.queued_at).getTime()>Date.now()-600000:new Date(j.created_at).getTime()>Date.now()-600000)return;
+  }
   const items=(await c.query('SELECT * FROM job_items WHERE job_id=$1 ORDER BY id FOR UPDATE',[j.id])).rows;
-  for(const item of items)if(item.state==='pending')await release(c,j,item,'临时输入连接中断或排队超时，未请求供应商，释放预留');
-  await c.query("UPDATE jobs SET safe_error_code='INPUT_REUPLOAD_REQUIRED',safe_error_stage='workflow_validation' WHERE id=$1",[j.id]);await refreshJobStatusLocked(c,j);drop(j.id);
+  const reason=j.durable_queue?'排队或上传超时，任务未执行，释放预留':'临时输入连接中断或排队超时，未请求供应商，释放预留';
+  for(const item of items)if(item.state==='pending')await release(c,j,item,reason);
+  await c.query("UPDATE jobs SET safe_error_code=$2,safe_error_stage='workflow_validation' WHERE id=$1",[j.id,j.durable_queue?'JOB_QUEUE_EXPIRED':'INPUT_REUPLOAD_REQUIRED']);
+  await refreshJobStatusLocked(c,j);drop(j.id);
+ });
+ const retainedSubmissions=(await connection.query(`SELECT id FROM jobs WHERE durable_queue AND queue_input_bytes>0
+  AND status IN ('succeeded','failed','partial','cancelled','reconciliation_required')
+  AND (lease_owner IS NULL OR lease_until<now()) ORDER BY created_at,id LIMIT 200`)).rows;
+ for(const {id} of retainedSubmissions)await transact(async c=>{
+  const {rows:[job]}=await c.query('SELECT status,lease_owner,lease_until FROM jobs WHERE id=$1 FOR UPDATE',[id]);
+  if(job&&(terminalJobStates.has(job.status)||job.status==='reconciliation_required')&&(!job.lease_owner||new Date(job.lease_until)<=new Date())){
+   await clearQueuedInputs(c,id);
+  }
  });
  // Starting another API never invalidates a live lease. Lock the parent before its items.
  const expired=(await connection.query("SELECT id FROM jobs WHERE status IN ('running','delivering') AND ((lease_owner IS NOT NULL AND lease_until<now()) OR (status='running' AND lease_owner IS NULL))")).rows;
@@ -299,6 +363,26 @@ async function sweepInner(connection:DB){
  for(const row of staleParents)await refreshStatus(row.id,connection);
  const rows=(await connection.query("SELECT i.id,j.id AS job FROM job_items i JOIN jobs j ON j.id=i.job_id WHERE i.hold_deadline<now() AND i.state NOT IN ('settled','released')")).rows;
  for(const row of rows)await transact(async c=>{const j=(await c.query('SELECT * FROM jobs WHERE id=$1 FOR UPDATE',[row.job])).rows[0];const i=(await c.query(`SELECT i.*,${reviewEvidence} FROM job_items i LEFT JOIN quotes q ON q.id=$2 WHERE i.id=$1 FOR UPDATE OF i`,[row.id,j.quote_id])).rows[0];if(await deadlineDisposition(c,j,i)==='release')await release(c,j,i,'交付期限届满且未交付，释放预占',i.state==='delivery_review'&&i.delivery_policy_version===LIBRARY_POLICY_VERSION);await refreshJobStatusLocked(c,j);});
+ // Consumed quotes pin pricing, provider choices and workflow history. Only
+ // expired unconsumed quotes can be reclaimed, in bounded batches.
+ await connection.query(`WITH expired AS (
+   SELECT q.id FROM quotes q WHERE q.consumed_job_id IS NULL
+     AND q.expires_at<now()-interval '1 day'
+     AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.quote_id=q.id)
+   ORDER BY q.expires_at,q.id LIMIT 250 FOR UPDATE OF q SKIP LOCKED
+  ) DELETE FROM quotes q USING expired WHERE q.id=expired.id`);
+ // Only unclaimed, expired temporary bytes from the prior delivery policy
+ // qualify. Leave the task, accounting rows and any collection links intact.
+ await connection.query(`WITH expired AS (
+   SELECT g.item_id FROM job_items i JOIN jobs j ON j.id=i.job_id
+   JOIN quotes q ON q.id=j.quote_id JOIN generated_outputs g ON g.item_id=i.id AND g.user_id=j.user_id
+   WHERE q.delivery_policy_version=$1 AND i.state='released' AND i.output_expires<now()-interval '1 day'
+     AND i.delivery_evidence_version='transport-v2' AND i.settled_units=0 AND i.released_units=i.quoted_units
+     AND i.delivery_started_at IS NULL AND i.delivery_completed_at IS NULL AND i.acknowledged_at IS NULL
+     AND NOT i.transfer_complete AND NOT g.trashed AND NOT g.favorite AND g.style_name IS NULL
+     AND NOT EXISTS(SELECT 1 FROM asset_members m WHERE m.item_id=g.item_id)
+   ORDER BY i.output_expires,i.id LIMIT 50 FOR UPDATE OF g SKIP LOCKED
+  ) DELETE FROM generated_outputs g USING expired WHERE g.item_id=expired.item_id`,[DELIVERY_POLICY_VERSION]);
 }
 export {validateAndPlan};
 
@@ -315,6 +399,6 @@ function paletteMetadata(input:any){
  const clean=colors.map(({label,hex,rgb,cmyk})=>({label,hex,rgb,cmyk}));
  return {analysis:{colors:clean.slice(0,palette.colors.length),suggestions:clean.slice(palette.colors.length)}};
 }
-export function safeMetadata(input:any){if(!input||typeof input!=='object')return null;const palette=paletteMetadata(input);if(palette)return palette;const keys=new Set(['regionRenderUndersized','qualityReview','geometryReview','regionBlend','providerDiagnostic','label','view','observed','regions','outsidePixelsPreserved','analysis','enrichment','plan','materials','batchPlans','id','title','kind','category','schemeKey','brief','outfitBrief','sequence','summary','imageKey','presentation']);const result=Object.fromEntries(Object.entries(input).filter(([k])=>keys.has(k)));const raw=JSON.stringify(result);try{metadataOnly(result);}catch{return null;}if(raw.length>64000||/(?:https?:\/\/|data:|base64|apiKey|systemPrompt|\"prompt\")/i.test(raw))return null;return result;}
+export function safeMetadata(input:any){if(!input||typeof input!=='object')return null;const palette=paletteMetadata(input);if(palette)return palette;const keys=new Set(['regionRenderUndersized','qualityReview','geometryReview','regionBlend','providerDiagnostic','label','view','observed','referenceEvidence','regions','outsidePixelsPreserved','analysis','enrichment','plan','materials','batchPlans','id','title','kind','category','schemeKey','brief','outfitBrief','sequence','summary','imageKey','presentation']);const result=Object.fromEntries(Object.entries(input).filter(([k])=>keys.has(k)));const raw=JSON.stringify(result);try{metadataOnly(result);}catch{return null;}if(raw.length>64000||/(?:https?:\/\/|data:|base64|apiKey|systemPrompt|\"prompt\")/i.test(raw))return null;return result;}
 
 export function transportDiagnostic(error:any){const d=error?.diagnostic;if(!['PROVIDER_TIMEOUT','PROVIDER_UNCERTAIN'].includes(error?.code)||!['vision_request','image_request','output_download'].includes(d?.stage))return undefined;const host=typeof d.hostname==='string'&&(process.env.PROVIDER_ALLOWED_HOSTS??'').split(',').map(x=>x.trim().toLowerCase()).includes(d.hostname.toLowerCase())?d.hostname:undefined;return {stage:d.stage,...(['PROVIDER_INVALID_JSON','PROVIDER_INVALID_RESPONSE','PROVIDER_SCHEMA_MISMATCH'].includes(d.responseFailureCode)?{responseFailureCode:d.responseFailureCode}:{}),...(['envelope','content','image_response'].includes(d.responseFailureStage)?{responseFailureStage:d.responseFailureStage}:{}),...(d.stage==='output_download'&&d.operationDispatch==='sent'?{operationDispatch:'sent'}:{}),...(host?{hostname:host}:{}),...(['ECONNRESET','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ERR_TLS_CERT_ALTNAME_INVALID','CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT','REQUEST_ABORTED','REQUEST_DEADLINE','RESPONSE_TOO_LARGE','SOCKET_TIMEOUT','OTHER_NETWORK_ERROR'].includes(error.networkCode)?{networkCode:error.networkCode}:{})};}

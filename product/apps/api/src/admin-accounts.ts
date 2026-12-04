@@ -7,9 +7,9 @@ import {adminSearch} from './admin-search.js';
 import {recoveryCodes,recoveryHashes,verifyFactor} from './admin-mfa.js';
 import {audit,fail,hash,id,passwordHashAsync,token} from './security.js';
 
-const permission=z.enum(['users.read','users.sessions.revoke','billing.read','billing.adjust',
-  'prices.publish','providers.manage','support.manage','admins.manage','prompts.read','prompts.publish']);
-const grants=z.array(permission).min(1).max(permission.options.length).transform(v=>[...new Set(v)].sort());
+export const adminPermission=z.enum(['users.read','users.sessions.revoke','billing.read','billing.adjust',
+  'prices.publish','providers.manage','support.manage','admins.manage','audit.read','prompts.read','prompts.publish']);
+const grants=z.array(adminPermission).min(1).max(adminPermission.options.length).transform(v=>[...new Set(v)].sort());
 const reason=z.string().trim().min(3).max(500);
 const identifier=z.object({id:z.guid()});
 const invitation=z.object({invitation:z.string().regex(/^[A-Za-z0-9_-]{43}$/)});

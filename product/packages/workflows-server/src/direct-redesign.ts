@@ -39,9 +39,9 @@ export function redesignLabels(spec: TaskSpec, style?: OriginalImage, fabric?: O
  return fresh;
 }
 
-export function directRedesignRequest(spec: TaskSpec, label: string, source: OriginalImage, style?: OriginalImage, fabric?: OriginalImage): WorkflowRequest {
+export function directRedesignRequest(spec: TaskSpec, label: string, source: OriginalImage, style?: OriginalImage, fabric?: OriginalImage, strictSources=false): WorkflowRequest {
  const brief = String(spec.parameters.revisionConstraints || '');
- if (fabric && spec.toolId === 'revision') return revisionFabricRequest(source, style, fabric, brief);
+ if (fabric && spec.toolId === 'revision') return revisionFabricRequest(source, style, fabric, brief, strictSources);
  const rules: Record<string,string> = {
   color:'只改变配色，保持原款版型、领袖、门襟、面料纹理和图案的形状位置。选用与母款有明显差异且适合该面料的配色。',
   elements:'在原款上添加一个与面料、结构相容的工艺或装饰细节，保留原来的轮廓、衣长与配色。',
@@ -59,10 +59,18 @@ export function directRedesignRequest(spec: TaskSpec, label: string, source: Ori
   if (fabric) {add('材质参考图只提供纱线质感、针法、织纹尺度、厚度和垂感，保留母款配色。'); attach(fabric);}
   else add('保留母款配色与面料肌理。');
  } else {
-  add(rules[spec.mode!] + ' 本张探索方向：' + label + '。在用户明确要求允许的范围内使用这一方向。');
+  const direction=spec.mode==='creative'&&spec.parameters.creativePrompt&&strictSources
+   ? '本张探索方向可用于补足用户未指定的细节：'
+   : '本张探索方向：';
+  add(rules[spec.mode!] + ' '+ direction + label + '。在用户明确要求允许的范围内使用这一方向。');
  }
  if (spec.toolId === 'knit') add('按针织成衣处理，针路、罗纹、收放针、领口袖口与接缝符合衣片结构。');
  if (spec.mode === 'creative' && spec.parameters.creativePrompt) add('用户的改款要求优先：' + spec.parameters.creativePrompt);
- if (brief) add('工艺与保留要求：' + brief);
+ if (brief) {
+  const role=strictSources
+   ? '工艺与保留要求只补充本模式允许调整的细节，不能扩大改动范围或覆盖图像已指定的版型与材质来源：'
+   : '工艺与保留要求：';
+  add(role + brief);
+ }
  return {parts, prompt:parts.flatMap(p=>'text' in p?[p.text]:[]).join('\n'),images:parts.flatMap(p=>'image' in p?[p.image]:[]),generationConfig:{responseModalities:['TEXT','IMAGE']}};
 }
